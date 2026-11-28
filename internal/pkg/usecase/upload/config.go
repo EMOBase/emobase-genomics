@@ -22,14 +22,18 @@ var allowedFileTypes = map[string]struct{}{
 	entity.FileTypeJBrowseTrackBundle: {},
 }
 
-// concurrentFileTypes may have several jobs pending/running for the same version,
-// so uploading one is not rejected while another of its type is in flight.
-// Each file is processed independently: jbrowse tracks get their own track ID,
-// and orthology documents are keyed by file ID inside the version's shared index.
-// Bundles only fan out into those two types.
+// concurrentFileTypes may have several jobs pending/running for the same assembly
+// (or version, for orthology), so uploading one is not rejected while another of
+// its type is in flight. Each file is processed independently: jbrowse tracks get
+// their own track ID, and orthology documents are keyed by file ID inside the
+// version's shared index. Bundles only fan out into those two types.
+// species.synonym files share the assembly's synonym index under content-based
+// document IDs, so where two files hold one gene's ID, name or symbol, whichever
+// writes it last keeps it; a GFF's synonym job already runs alongside them so.
 var concurrentFileTypes = map[string]struct{}{
 	entity.FileTypeJBrowseTrack:       {},
 	entity.FileTypeOrthologyTSV:       {},
+	entity.FileTypeSpeciesSynonym:     {},
 	entity.FileTypeOrthologyBundle:    {},
 	entity.FileTypeJBrowseTrackBundle: {},
 }
