@@ -166,7 +166,7 @@ Uploads use `tus` (resumable uploads) via `usecase/upload`, mounted at `/uploads
    pending/running job (of any job type) works on one of that assembly's files of the
    same file type (`HasActiveJobForFileTypeInAssemblyVersion`, joining jobs to
    upload_files) — except `concurrentFileTypes` (`jbrowse.track`, `orthology.tsv`,
-   bundles), which may upload concurrently. Don't compare a file type to `jobs.type`:
+   `species.synonym`, bundles), which may upload concurrently. Don't compare a file type to `jobs.type`:
    `genomic.fna`'s only upload job is `GENOMIC.FNA:SETUP_JBROWSE2`.
 2. On upload completion (`PreFinishResponseCallback` / `handlePreFinish`), the file is
    signature verified (gzip, or zip for `.zip` bundles), moved from the tus staging dir into

@@ -2727,8 +2727,8 @@ paths:
             A job is still pending or running on one of the target assembly's files of this
             type, whatever the job's type: the file's processing, a job chained from it (e.g.
             `GENOMIC.FNA:SETUP_JBROWSE2`, a GFF's `SPECIES.SYNONYM`), or a release's BLAST
-            setup reading it. `jbrowse.track`, `orthology.tsv` and the bundle types are
-            exempt and may upload concurrently.
+            setup reading it. `jbrowse.track`, `orthology.tsv`, `species.synonym` and the
+            bundle types are exempt and may upload concurrently.
 
             Or the file name is already stored and this upload may not replace it (see "File
             names" above), or a bundle of that name is still being processed.
