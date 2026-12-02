@@ -50,3 +50,20 @@ func TestPreUpload_RejectsWhileAFileOfTheTypeHasAnActiveJob(t *testing.T) {
 		t.Errorf("jbrowse.track upload blocked, but tracks may upload concurrently: %v", err)
 	}
 }
+
+// An assembly takes several species.synonym files, each indexed on its own, so a
+// second one must not be refused while the first one's job is still running: the
+// portal's tus client retries a 409 only for a while, then shows an upload error.
+func TestPreUpload_AcceptsSpeciesSynonymWhileAnotherIsProcessing(t *testing.T) {
+	uc, jobs := newTestUseCase()
+	uc.jobRepo = busyFileTypes{fakeUploadJobs: jobs, busy: map[uint64][]string{
+		7: {entity.FileTypeSpeciesSynonym},
+	}}
+	meta := tusd.MetaData{
+		"fileType": entity.FileTypeSpeciesSynonym, "fileName": "fb_synonym_2.tsv.gz",
+		"version": "v1", "assembly": "7", "species": "Dmel",
+	}
+	if _, err := preUpload(uc, meta); err != nil {
+		t.Errorf("species.synonym upload blocked by another synonym file's job: %v", err)
+	}
+}
