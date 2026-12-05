@@ -16,8 +16,9 @@ Database Version / Assembly Version model described below.
 ## Commands
 
 There is no Makefile; everything runs through `go build`/`go run` or Docker Compose.
-Unit tests are sparse (currently only the bundle extraction/validation logic in
-`usecase/worker/handlers/bundle_test.go`); run them with `go test ./...`.
+Unit tests are sparse (the bundle extraction/validation logic in
+`usecase/worker/handlers/bundle_test.go` and the GFF3 synonym parser in
+`usecase/synonym/parser/gff3_test.go`); run them with `go test ./...`.
 
 ```bash
 # Build the single binary (all subcommands are wired into one CLI, see cmd/main.go)

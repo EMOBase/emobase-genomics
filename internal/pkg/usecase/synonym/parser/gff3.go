@@ -12,9 +12,8 @@ import (
 )
 
 var (
-	ErrFirstRecordNotGene          = errors.New("first record is not a gene")
-	ErrMRNAMustHaveGeneParent      = errors.New("mRNA must have a gene parent declared before it")
-	ErrCDSMustHaveMRNAOrGeneParent = errors.New("CDS must have an mRNA or gene parent declared before it")
+	ErrMRNAMustHaveGeneParent      = errors.New("mRNA must have a gene parent")
+	ErrCDSMustHaveMRNAOrGeneParent = errors.New("CDS must have an mRNA or gene parent")
 )
 
 // GFF3SynonymParser implements ISynonymParser for GFF3 genomic annotation files.
@@ -40,6 +39,31 @@ func (p *GFF3SynonymParser) Parse(ctx context.Context, r io.Reader) (<-chan enti
 	return parseSynonyms(ctx, r, p.mainSpecies, p.geneIDKey, p.trimPrefixChars, p.trimSuffixChars, p.oldGeneIDKeys)
 }
 
+type gff3Child struct {
+	line         int
+	id           string
+	parentID     string
+	transcriptID string
+	proteinIDs   []string
+}
+
+func newGFF3Child(record gff3.GFF3Record) gff3Child {
+	c := gff3Child{line: record.Line, id: record.GetID(), parentID: record.GetParentID()}
+	if v, ok := record.GetAttributeFirstValue("transcript_id"); ok && v != "" {
+		c.transcriptID = v
+	}
+	if v, ok := record.GetAttributeFirstValue("protein_id"); ok && v != "" {
+		c.proteinIDs = parseProteinId(v)
+	}
+	return c
+}
+
+type gff3Gene struct {
+	record        gff3.GFF3Record
+	transcriptIDs []string
+	proteinIDs    []string
+}
+
 func parseSynonyms(ctx context.Context, f io.Reader, mainSpecies, geneIDKey string, trimPrefixChars, trimSuffixChars int, oldGeneIDKeys []string) (<-chan entity.Synonym, <-chan error) {
 	synonymCh := make(chan entity.Synonym)
 	errCh := make(chan error, 1)
@@ -48,74 +72,106 @@ func parseSynonyms(ctx context.Context, f io.Reader, mainSpecies, geneIDKey stri
 		defer close(synonymCh)
 		defer close(errCh)
 
-		recordCh, recordErrCh := gff3.ReadGFF3Records(ctx, f)
-
-		gff3Records := make([]gff3.GFF3Record, 0)
-
-		flushGroup := func() error {
-			if len(gff3Records) == 0 {
-				return nil
-			}
-			synonyms, err := MakeSynonyms(gff3Records, mainSpecies, geneIDKey, trimPrefixChars, trimSuffixChars, oldGeneIDKeys)
-			if err != nil {
-				return fmt.Errorf("line %d: %w", gff3Records[0].Line, err)
-			}
-			for _, s := range synonyms {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case synonymCh <- s:
-				}
-			}
-			gff3Records = gff3Records[:0]
-			return nil
-		}
-
-		for record := range recordCh {
-			if record.Type == "gene" && len(gff3Records) > 0 {
-				if err := flushGroup(); err != nil {
-					errCh <- err
-					return
-				}
-			}
-			if record.Type == "gene" || len(gff3Records) > 0 {
-				gff3Records = append(gff3Records, record)
-			}
-		}
-
-		if err := flushGroup(); err != nil {
+		genes, err := collectGenes(ctx, f)
+		if err != nil {
 			errCh <- err
 			return
 		}
 
-		if err := <-recordErrCh; err != nil {
-			errCh <- err
+		for _, g := range genes {
+			synonyms, err := makeSynonyms(g, mainSpecies, geneIDKey, trimPrefixChars, trimSuffixChars, oldGeneIDKeys)
+			if err != nil {
+				errCh <- fmt.Errorf("line %d: %w", g.record.Line, err)
+				return
+			}
+			for _, s := range synonyms {
+				select {
+				case <-ctx.Done():
+					errCh <- ctx.Err()
+					return
+				case synonymCh <- s:
+				}
+			}
 		}
 	}()
 
 	return synonymCh, errCh
 }
 
-func MakeSynonyms(gff3Records []gff3.GFF3Record, mainSpecies, geneIDKey string, trimPrefixChars, trimSuffixChars int, oldGeneIDKeys []string) ([]entity.Synonym, error) {
-	synonyms := make([]entity.Synonym, 0)
+func collectGenes(ctx context.Context, f io.Reader) ([]*gff3Gene, error) {
+	recordCh, recordErrCh := gff3.ReadGFF3Records(ctx, f)
 
-	geneRecord := gff3Records[0]
-	if geneRecord.Type != "gene" {
-		return nil, ErrFirstRecordNotGene
+	var genes []*gff3Gene
+	geneByID := make(map[string]*gff3Gene)
+	var mRNAs, cdss []gff3Child
+
+	for record := range recordCh {
+		switch record.Type {
+		case "gene":
+			id := record.GetID()
+			if _, ok := geneByID[id]; ok && id != "" {
+				continue
+			}
+			g := &gff3Gene{record: record}
+			genes = append(genes, g)
+			if id != "" {
+				geneByID[id] = g
+			}
+		case "mRNA":
+			mRNAs = append(mRNAs, newGFF3Child(record))
+		case "CDS":
+			cdss = append(cdss, newGFF3Child(record))
+		}
+	}
+	if err := <-recordErrCh; err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
-	geneXrefIdGroup, err := gff3.GeneralGeneIDFinder(geneRecord, geneIDKey, trimPrefixChars, trimSuffixChars, oldGeneIDKeys)
+	geneByMRNAID := make(map[string]*gff3Gene, len(mRNAs))
+	for _, m := range mRNAs {
+		g, ok := geneByID[m.parentID]
+		if !ok || m.parentID == "" {
+			return nil, fmt.Errorf("line %d: %w", m.line, ErrMRNAMustHaveGeneParent)
+		}
+		if m.id != "" {
+			geneByMRNAID[m.id] = g
+		}
+		if m.transcriptID != "" {
+			g.transcriptIDs = append(g.transcriptIDs, m.transcriptID)
+		}
+		g.proteinIDs = append(g.proteinIDs, m.proteinIDs...)
+	}
+
+	for _, c := range cdss {
+		g, ok := geneByMRNAID[c.parentID]
+		if !ok {
+			g, ok = geneByID[c.parentID]
+		}
+		if !ok || c.parentID == "" {
+			return nil, fmt.Errorf("line %d: %w", c.line, ErrCDSMustHaveMRNAOrGeneParent)
+		}
+		g.proteinIDs = append(g.proteinIDs, c.proteinIDs...)
+	}
+
+	return genes, nil
+}
+
+func makeSynonyms(g *gff3Gene, mainSpecies, geneIDKey string, trimPrefixChars, trimSuffixChars int, oldGeneIDKeys []string) ([]entity.Synonym, error) {
+	geneXrefIdGroup, err := gff3.GeneralGeneIDFinder(g.record, geneIDKey, trimPrefixChars, trimSuffixChars, oldGeneIDKeys)
 	if err != nil {
 		return nil, err
 	}
 
 	gene := mainSpecies + ":" + geneXrefIdGroup.Current
 
-	synonyms = append(synonyms, entity.Synonym{
+	synonyms := []entity.Synonym{{
 		Gene:    gene,
 		Type:    entity.SYNONYM_TYPE_CURRENT_ID,
 		Synonym: geneXrefIdGroup.Current,
-	})
+	}}
 	for _, previous := range geneXrefIdGroup.Previous {
 		synonyms = append(synonyms, entity.Synonym{
 			Gene:    gene,
@@ -124,7 +180,7 @@ func MakeSynonyms(gff3Records []gff3.GFF3Record, mainSpecies, geneIDKey string, 
 		})
 	}
 
-	if name, ok := geneRecord.GetAttributeFirstValue("description"); ok {
+	if name, ok := g.record.GetAttributeFirstValue("description"); ok {
 		synonyms = append(synonyms, entity.Synonym{
 			Gene:    gene,
 			Type:    entity.SYNONYM_TYPE_NAME,
@@ -132,65 +188,35 @@ func MakeSynonyms(gff3Records []gff3.GFF3Record, mainSpecies, geneIDKey string, 
 		})
 	}
 
-	geneLocalId := geneRecord.GetID()
-	mRNALocalIds := make(map[string]struct{})
-	mRNAXrefIds := make(map[string]struct{})
-	proteinXrefIds := make(map[string]struct{})
-
-	for _, record := range gff3Records[1:] {
-		switch record.Type {
-		case "mRNA":
-			mRNALocalIds[record.GetID()] = struct{}{}
-			if geneLocalId == "" || geneLocalId != record.GetParentID() {
-				return nil, ErrMRNAMustHaveGeneParent
-			}
-
-			if v, ok := record.GetAttributeFirstValue("transcript_id"); ok && v != "" {
-				mRNAXrefIds[v] = struct{}{}
-			}
-
-			if v, ok := record.GetAttributeFirstValue("protein_id"); ok && v != "" {
-				proteinIds := parseProteinId(v)
-				for _, proteinId := range proteinIds {
-					proteinXrefIds[proteinId] = struct{}{}
-				}
-			}
-
-		case "CDS":
-			parentID := record.GetParentID()
-			if _, ok := mRNALocalIds[parentID]; !ok && parentID != geneLocalId {
-				return nil, ErrCDSMustHaveMRNAOrGeneParent
-			}
-
-			if v, ok := record.GetAttributeFirstValue("protein_id"); ok && v != "" {
-				proteinIds := parseProteinId(v)
-				for _, proteinId := range proteinIds {
-					proteinXrefIds[proteinId] = struct{}{}
-				}
-			}
-
-		default:
-			// Ignore other types for now
-		}
-	}
-
-	for mRNAXrefId := range mRNAXrefIds {
+	for _, id := range uniqueInOrder(g.transcriptIDs) {
 		synonyms = append(synonyms, entity.Synonym{
 			Gene:    gene,
 			Type:    entity.SYNONYM_TYPE_TRANSCRIPT,
-			Synonym: mRNAXrefId,
+			Synonym: id,
 		})
 	}
-
-	for proteinXrefId := range proteinXrefIds {
+	for _, id := range uniqueInOrder(g.proteinIDs) {
 		synonyms = append(synonyms, entity.Synonym{
 			Gene:    gene,
 			Type:    entity.SYNONYM_TYPE_PROTEIN,
-			Synonym: proteinXrefId,
+			Synonym: id,
 		})
 	}
 
 	return synonyms, nil
+}
+
+func uniqueInOrder(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	res := make([]string, 0, len(values))
+	for _, v := range values {
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		res = append(res, v)
+	}
+	return res
 }
 
 func parseProteinId(input string) []string {
