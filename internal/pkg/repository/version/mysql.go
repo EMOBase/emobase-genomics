@@ -70,11 +70,18 @@ func (r *MySQLRepository) FindByID(ctx context.Context, id uint64) (*entity.Vers
 	return v, nil
 }
 
-func (r *MySQLRepository) List(ctx context.Context, offset, limit int) ([]entity.Version, error) {
+// speciesFilterSQL keeps the versions holding an assembly of the species code
+// given as its one argument, or every version when that argument is empty.
+const speciesFilterSQL = `(? = '' OR EXISTS (
+	SELECT 1 FROM assembly_versions a WHERE a.version_id = versions.id AND a.species_code = ?))`
+
+// List returns a page of versions, newest first; a non-empty speciesCode keeps
+// only the versions holding an assembly of that species.
+func (r *MySQLRepository) List(ctx context.Context, speciesCode string, offset, limit int) ([]entity.Version, error) {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT id, name, created_at, created_by, updated_at, updated_by
-		 FROM versions ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-		limit, offset,
+		 FROM versions WHERE `+speciesFilterSQL+` ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+		speciesCode, speciesCode, limit, offset,
 	)
 	if err != nil {
 		return nil, err
@@ -134,9 +141,13 @@ func (r *MySQLRepository) ListNames(ctx context.Context) ([]string, error) {
 	return names, rows.Err()
 }
 
-func (r *MySQLRepository) Count(ctx context.Context) (int, error) {
+// Count counts the versions List would return across all pages.
+func (r *MySQLRepository) Count(ctx context.Context, speciesCode string) (int, error) {
 	var total int
-	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM versions`).Scan(&total)
+	err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM versions WHERE `+speciesFilterSQL,
+		speciesCode, speciesCode,
+	).Scan(&total)
 	return total, err
 }
 

@@ -1574,6 +1574,20 @@ paths:
             maximum: 100
             default: 20
           description: Number of items per page.
+        - name: species
+          in: query
+          required: false
+          schema:
+            type: string
+          example: Tcas
+          description: Optional species code (an assembly's `speciesCode`). When set, only versions holding at least one assembly of that species are returned. Omitted to return all versions.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [DRAFT, PROCESSING, ERROR, READY, MISSING_REQUIRED_FILE]
+          description: Optional filter. When set, only versions whose computed status (the version's rollup over all its assemblies, as returned in each item, regardless of `species`) matches are returned; `total` and paging count only those. Omitted to return all versions.
       responses:
         '200':
           description: Paginated list of versions.
@@ -1586,6 +1600,12 @@ paths:
                     $ref: '#/components/schemas/VersionList'
                   requestId:
                     type: string
+        '400':
+          description: Invalid `status` filter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
     post:
       summary: Create a version
