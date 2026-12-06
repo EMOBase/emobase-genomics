@@ -28,6 +28,7 @@ go build -o server ./cmd
 go run ./cmd api -c internal/pkg/config/config.yaml
 go run ./cmd worker -c internal/pkg/config/config.yaml
 go run ./cmd db:migrate -c internal/pkg/config/config.yaml --direction up
+go run ./cmd db:migrate -c internal/pkg/config/config.yaml --direction down  # last migration only
 go run ./cmd es:migrate -c internal/pkg/config/config.yaml
 
 # Vet / format

@@ -42,7 +42,7 @@ func main() {
 					&cli.StringFlag{
 						Name:  "direction",
 						Value: "up",
-						Usage: "Migration direction: 'up' or 'down'",
+						Usage: "Migration direction: 'up' applies every pending migration, 'down' rolls back the last one only",
 					},
 				},
 				Action: dbmigrate.Action,
