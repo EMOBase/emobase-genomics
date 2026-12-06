@@ -16,6 +16,10 @@ func (storedVersion) FindByName(context.Context, string) (*entity.Version, error
 	return &entity.Version{ID: 1, Name: "MultiSpecies"}, nil
 }
 
+func (storedVersion) FindByID(context.Context, uint64) (*entity.Version, error) {
+	return &entity.Version{ID: 1, Name: "MultiSpecies"}, nil
+}
+
 type namedAssembly struct{}
 
 func (namedAssembly) FindByID(context.Context, uint64) (*entity.AssemblyVersion, error) {

@@ -56,6 +56,19 @@ components:
         updatedBy:
           type: string
           example: admin
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            Set while the version is archived, null otherwise. An archived version takes no
+            change (uploads, file deletes, assembly changes, release, delete) until it is
+            unarchived (`POST /versions/{name}/unarchive`); every such request gets a 409.
+            It stays listed, searchable and served as before.
+        archivedBy:
+          type: string
+          nullable: true
+          example: admin
 
     VersionPublicItem:
       type: object
@@ -812,6 +825,19 @@ components:
           description: One entry per Assembly Version (species) in this Database Version.
           items:
             $ref: '#/components/schemas/AssemblyVersionDetail'
+
+  responses:
+    VersionArchived:
+      description: The version is archived; unarchive it first (`POST /versions/{name}/unarchive`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            versionArchived:
+              value:
+                error: version is archived; unarchive it first
+                requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
 
 paths:
   /health:
@@ -1808,6 +1834,8 @@ paths:
                   value:
                     error: version not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '409':
+          $ref: '#/components/responses/VersionArchived'
         '422':
           description: Precondition not met.
           content:
@@ -1910,6 +1938,8 @@ paths:
                   value:
                     error: version not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '409':
+          $ref: '#/components/responses/VersionArchived'
         '422':
           description: Precondition not met.
           content:
@@ -1926,6 +1956,127 @@ paths:
                   summary: Jobs for the latest uploaded file of some type are not all done
                   value:
                     error: "file jobs not complete: rna.fna (species Hsap)"
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+
+  /versions/{name}/archive:
+    post:
+      summary: Archive a version
+      operationId: archiveVersion
+      tags: [Versions]
+      description: |
+        Freezes a version: until it is unarchived, every change to it is refused with 409,
+        namely uploads (`POST /uploads`), file deletes (`DELETE /upload-files/{id}`),
+        creating, editing or deleting its assemblies and their images, releasing it, and
+        deleting it. Nothing else changes: it stays listed, searchable and served, and the
+        default version may be archived.
+
+        An upload already in progress is not waited for: it is refused when it finishes.
+        Archiving an archived version changes nothing (`archivedAt` keeps the first time).
+
+        **Preconditions** (returns 422 if not met):
+        - The version must have no active (PENDING or RUNNING) jobs.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Version name (e.g. `dmel_r6.54`).
+      responses:
+        '200':
+          description: The version, now archived.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Version'
+                  requestId:
+                    type: string
+        '403':
+          description: Missing or invalid token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                forbidden:
+                  value:
+                    error: permission denied
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '404':
+          description: Version not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                notFound:
+                  value:
+                    error: version not found
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '422':
+          description: Precondition not met.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                hasActiveJobs:
+                  summary: Version has active jobs
+                  value:
+                    error: version has active jobs
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+
+  /versions/{name}/unarchive:
+    post:
+      summary: Unarchive a version
+      operationId: unarchiveVersion
+      tags: [Versions]
+      description: |
+        Lets an archived version take changes again. Unarchiving a version that is not
+        archived changes nothing.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Version name (e.g. `dmel_r6.54`).
+      responses:
+        '200':
+          description: The version, no longer archived.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Version'
+                  requestId:
+                    type: string
+        '403':
+          description: Missing or invalid token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                forbidden:
+                  value:
+                    error: permission denied
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '404':
+          description: Version not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                notFound:
+                  value:
+                    error: version not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
 
   /versions/{name}/assemblies:
@@ -2062,6 +2213,8 @@ paths:
                   value:
                     error: version not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '409':
+          $ref: '#/components/responses/VersionArchived'
 
   /versions/{name}/assemblies/{id}:
     get:
@@ -2201,6 +2354,8 @@ paths:
                   value:
                     error: assembly version not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '409':
+          $ref: '#/components/responses/VersionArchived'
 
     delete:
       summary: Delete an Assembly Version (species)
@@ -2263,6 +2418,8 @@ paths:
                   value:
                     error: assembly version not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '409':
+          $ref: '#/components/responses/VersionArchived'
         '422':
           description: Precondition not met.
           content:
@@ -2374,6 +2531,8 @@ paths:
                   value:
                     error: image must be at most 5 MiB
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '409':
+          $ref: '#/components/responses/VersionArchived'
 
     delete:
       summary: Remove an Assembly Version's image
@@ -2422,6 +2581,8 @@ paths:
                   value:
                     error: assembly version not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+        '409':
+          $ref: '#/components/responses/VersionArchived'
 
   /jobs:
     get:
@@ -2740,6 +2901,8 @@ paths:
 
             Or the file name is already stored and this upload may not replace it (see "File
             names" above), or a bundle of that name is still being processed.
+
+            Or the version is archived; unarchive it first.
           content:
             application/json:
               schema:
@@ -2756,6 +2919,10 @@ paths:
                 bundleInProgress:
                   value:
                     error: a bundle named "tracks.tar.gz" is still being processed; wait until its job finishes, or upload it under another name
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+                versionArchived:
+                  value:
+                    error: version is archived; unarchive it first
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
 
   /uploads/{id}:
@@ -2889,6 +3056,9 @@ paths:
             Another upload was stored under this file name while this one was in progress, and
             this one may not replace it (see "File names" under `POST /uploads`). The upload is
             discarded; a retried creation is refused with the same 409 before any data is sent.
+
+            Or the version was archived while this upload was in progress (archiving does not
+            wait for uploads). The upload is discarded.
           content:
             application/json:
               schema:
@@ -2897,6 +3067,10 @@ paths:
                 nameTaken:
                   value:
                     error: this assembly already has a file named "coverage.bw.gz"; delete it first, or upload it under another name
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+                versionArchived:
+                  value:
+                    error: version is archived; unarchive it first
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
         '422':
           description: |
@@ -3087,7 +3261,7 @@ paths:
                     error: upload file not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
         '409':
-          description: A delete job for this file is already pending or running.
+          description: A delete job for this file is already pending or running, or the file's version is archived.
           content:
             application/json:
               schema:
@@ -3096,6 +3270,10 @@ paths:
                 deletePending:
                   value:
                     error: a delete job for this file is already pending or running
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+                versionArchived:
+                  value:
+                    error: version is archived; unarchive it first
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
         '422':
           description: File type cannot be deleted (only `orthology.tsv` and `jbrowse.track` files are deletable).

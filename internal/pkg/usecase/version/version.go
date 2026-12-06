@@ -34,6 +34,7 @@ var (
 	ErrFileJobsNotComplete        = errors.New("file jobs not complete")
 	ErrCannotDeleteDefaultVersion = errors.New("cannot delete the default version")
 	ErrVersionHasActiveJobs       = errors.New("version has active jobs")
+	ErrVersionArchived            = errors.New("version is archived; unarchive it first")
 )
 
 type VersionItem struct {
@@ -674,6 +675,9 @@ func (uc *UseCase) ReleaseVersion(ctx context.Context, name string) (*ReleaseRes
 	if v == nil {
 		return nil, ErrVersionNotFound
 	}
+	if v.IsArchived() {
+		return nil, ErrVersionArchived
+	}
 
 	assemblies, err := uc.assemblyVersionRepo.ListByVersionID(ctx, v.ID)
 	if err != nil {
@@ -894,6 +898,9 @@ func (uc *UseCase) DeleteVersion(ctx context.Context, name string) error {
 	if v == nil {
 		return ErrVersionNotFound
 	}
+	if v.IsArchived() {
+		return ErrVersionArchived
+	}
 
 	defaultVersionID, err := uc.appSettingsRepo.GetDefaultVersionID(ctx)
 	if err != nil {
@@ -969,4 +976,56 @@ func (uc *UseCase) DeleteVersion(ctx context.Context, name string) error {
 	}
 
 	return uc.versionRepo.Delete(ctx, v.ID)
+}
+
+// ArchiveVersion freezes a version: until UnarchiveVersion, it takes no
+// upload, file or assembly change, release or delete. It is refused while any
+// of the version's jobs is pending or running, since those jobs (and the jobs
+// they chain, such as a bundle's children) would keep changing it. An upload
+// still in progress is not waited for: it is refused when it finishes.
+// Archiving an archived version changes nothing.
+func (uc *UseCase) ArchiveVersion(ctx context.Context, name string) (*entity.Version, error) {
+	v, err := uc.versionRepo.FindByName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrVersionNotFound
+	}
+	if v.IsArchived() {
+		return v, nil
+	}
+
+	hasActive, err := uc.jobRepo.HasActiveJobsByVersionID(ctx, v.ID)
+	if err != nil {
+		return nil, err
+	}
+	if hasActive {
+		return nil, ErrVersionHasActiveJobs
+	}
+
+	if err := uc.versionRepo.Archive(ctx, v.ID, auth.UsernameFromContext(ctx)); err != nil {
+		return nil, err
+	}
+	return uc.versionRepo.FindByName(ctx, name)
+}
+
+// UnarchiveVersion lets an archived version take changes again. Unarchiving a
+// version that is not archived changes nothing.
+func (uc *UseCase) UnarchiveVersion(ctx context.Context, name string) (*entity.Version, error) {
+	v, err := uc.versionRepo.FindByName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrVersionNotFound
+	}
+	if !v.IsArchived() {
+		return v, nil
+	}
+
+	if err := uc.versionRepo.Unarchive(ctx, v.ID, auth.UsernameFromContext(ctx)); err != nil {
+		return nil, err
+	}
+	return uc.versionRepo.FindByName(ctx, name)
 }

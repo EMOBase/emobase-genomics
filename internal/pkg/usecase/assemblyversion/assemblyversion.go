@@ -32,6 +32,7 @@ const deleteJBrowseVersionScript = "/app/scripts/delete_jbrowse_version.sh"
 
 var (
 	ErrVersionNotFound              = ucversion.ErrVersionNotFound
+	ErrVersionArchived              = ucversion.ErrVersionArchived
 	ErrAssemblyVersionNotFound      = errors.New("assembly version not found")
 	ErrAssemblyVersionHasActiveJobs = errors.New("assembly version has active jobs")
 	ErrNameNoFolder                 = errors.New("name must contain a character other than spaces and dots, since it names the assembly's upload folder")
@@ -167,6 +168,9 @@ func (uc *UseCase) CreateAssemblyVersion(ctx context.Context, versionName, name,
 	if v == nil {
 		return nil, ErrVersionNotFound
 	}
+	if v.IsArchived() {
+		return nil, ErrVersionArchived
+	}
 
 	// Two assemblies sharing a folder would mix their files, and deleting one
 	// would remove the other's. Compared ignoring case, as the database's
@@ -265,6 +269,19 @@ func (uc *UseCase) findAssemblyVersion(ctx context.Context, versionName string, 
 	return v, asm, nil
 }
 
+// findWritableAssemblyVersion is findAssemblyVersion for a change, which an
+// archived version takes none of.
+func (uc *UseCase) findWritableAssemblyVersion(ctx context.Context, versionName string, assemblyVersionID uint64) (*entity.Version, *entity.AssemblyVersion, error) {
+	v, asm, err := uc.findAssemblyVersion(ctx, versionName, assemblyVersionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if v.IsArchived() {
+		return nil, nil, ErrVersionArchived
+	}
+	return v, asm, nil
+}
+
 // AssemblyVersionUpdate holds the fields PATCH may change; a nil field is left
 // as is. The species fields are not here: the code is copied into every
 // indexed document at upload time, so changing it (or the name it is derived
@@ -283,7 +300,7 @@ func (uc *UseCase) UpdateAssemblyVersion(ctx context.Context, versionName string
 		}
 	}
 
-	_, asm, err := uc.findAssemblyVersion(ctx, versionName, assemblyVersionID)
+	_, asm, err := uc.findWritableAssemblyVersion(ctx, versionName, assemblyVersionID)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +327,7 @@ func (uc *UseCase) SetAssemblyVersionImage(ctx context.Context, versionName stri
 		return nil, ErrImageTooLarge
 	}
 
-	v, asm, err := uc.findAssemblyVersion(ctx, versionName, assemblyVersionID)
+	v, asm, err := uc.findWritableAssemblyVersion(ctx, versionName, assemblyVersionID)
 	if err != nil {
 		return nil, err
 	}
@@ -355,7 +372,7 @@ func (uc *UseCase) SetAssemblyVersionImage(ctx context.Context, versionName stri
 // DeleteAssemblyVersionImage removes one assembly's image. Deleting when there
 // is no image succeeds, so the call is safe to repeat.
 func (uc *UseCase) DeleteAssemblyVersionImage(ctx context.Context, versionName string, assemblyVersionID uint64) error {
-	_, asm, err := uc.findAssemblyVersion(ctx, versionName, assemblyVersionID)
+	_, asm, err := uc.findWritableAssemblyVersion(ctx, versionName, assemblyVersionID)
 	if err != nil {
 		return err
 	}
@@ -396,7 +413,7 @@ func writeFile(path string, r io.Reader) error {
 // Version's shared orthology.tsv data, since orthology belongs to no single
 // assembly (§2 of the design doc).
 func (uc *UseCase) DeleteAssemblyVersion(ctx context.Context, versionName string, assemblyVersionID uint64) error {
-	v, asm, err := uc.findAssemblyVersion(ctx, versionName, assemblyVersionID)
+	v, asm, err := uc.findWritableAssemblyVersion(ctx, versionName, assemblyVersionID)
 	if err != nil {
 		return err
 	}

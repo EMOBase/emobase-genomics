@@ -51,6 +51,9 @@ func (h *AssemblyVersionHandler) Create(c *gin.Context) {
 			apires.Fail(c, http.StatusNotFound, "version not found")
 			return
 		}
+		if failVersionArchived(c, err) {
+			return
+		}
 		if errors.Is(err, ucassemblyversion.ErrInvalidInfoURL) || errors.Is(err, ucassemblyversion.ErrInvalidSpeciesName) ||
 			errors.Is(err, ucassemblyversion.ErrNameNoFolder) || errors.Is(err, ucassemblyversion.ErrDirNameTaken) {
 			apires.Fail(c, http.StatusBadRequest, err.Error())
@@ -156,7 +159,7 @@ func (h *AssemblyVersionHandler) Update(c *gin.Context) {
 		InfoURL: body.InfoURL,
 	})
 	if err != nil {
-		if failAssemblyNotFound(c, err) {
+		if failAssemblyNotFound(c, err) || failVersionArchived(c, err) {
 			return
 		}
 		if errors.Is(err, ucassemblyversion.ErrInvalidInfoURL) {
@@ -197,7 +200,7 @@ func (h *AssemblyVersionHandler) SetImage(c *gin.Context) {
 
 	a, err := h.uc.SetAssemblyVersionImage(c.Request.Context(), versionName, id, f, fh.Size)
 	if err != nil {
-		if failAssemblyNotFound(c, err) {
+		if failAssemblyNotFound(c, err) || failVersionArchived(c, err) {
 			return
 		}
 		if errors.Is(err, ucassemblyversion.ErrImageTooLarge) {
@@ -222,7 +225,7 @@ func (h *AssemblyVersionHandler) DeleteImage(c *gin.Context) {
 	}
 
 	if err := h.uc.DeleteAssemblyVersionImage(c.Request.Context(), versionName, id); err != nil {
-		if failAssemblyNotFound(c, err) {
+		if failAssemblyNotFound(c, err) || failVersionArchived(c, err) {
 			return
 		}
 		panic(err)
@@ -250,6 +253,9 @@ func (h *AssemblyVersionHandler) Delete(c *gin.Context) {
 		}
 		if errors.Is(err, ucassemblyversion.ErrAssemblyVersionHasActiveJobs) {
 			apires.Fail(c, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if failVersionArchived(c, err) {
 			return
 		}
 		panic(err)
