@@ -2,6 +2,7 @@ package upload
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
@@ -39,5 +40,18 @@ func TestIsVersionScoped(t *testing.T) {
 		if isVersionScoped(ft) {
 			t.Errorf("%s should require an assembly", ft)
 		}
+	}
+}
+
+// The served template must list textIndex, or no one making a bundle would
+// know the column exists: it is optional only so older manifests still load.
+func TestManifestColumns_TrackBundleListsOptionalTextIndex(t *testing.T) {
+	cols, err := (&UseCase{}).ManifestColumns(entity.FileTypeJBrowseTrackBundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"fileName", "trackName", "category", "selectInDefaultSession", "textIndex"}
+	if !slices.Equal(cols, want) {
+		t.Errorf("columns = %v, want %v", cols, want)
 	}
 }

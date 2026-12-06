@@ -486,7 +486,7 @@ func parseManifest(data []byte, spec uploadspec.BundleSpec, entries map[string]b
 	for i, col := range records[0] {
 		header[i] = strings.TrimSpace(col)
 	}
-	if err := checkManifestHeader(header, spec.Columns); err != nil {
+	if err := checkManifestHeader(header, spec.Columns, spec.OptionalColumns); err != nil {
 		return nil, fmt.Errorf("invalid %s header: %w", mf, err)
 	}
 
@@ -552,10 +552,11 @@ func parseManifest(data []byte, spec uploadspec.BundleSpec, entries map[string]b
 	return rows, nil
 }
 
-// checkManifestHeader requires exactly the template's columns, in any order.
-func checkManifestHeader(header, columns []string) error {
+// checkManifestHeader requires exactly the template's columns, in any order,
+// and accepts the optional ones too.
+func checkManifestHeader(header, columns, optional []string) error {
 	want := map[string]bool{}
-	for _, c := range columns {
+	for _, c := range append(slices.Clone(columns), optional...) {
 		want[c] = true
 	}
 	var errs []error

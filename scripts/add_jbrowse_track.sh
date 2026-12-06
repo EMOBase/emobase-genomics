@@ -7,9 +7,10 @@ ASSEMBLY_NAME="$3"
 TRACK_ID="$4"
 CATEGORY="${5:-}"
 SELECT_IN_DEFAULT_SESSION="${6:-false}"
+TEXT_INDEX="${7:-false}"
 
 if [ -z "$TRACK_GZ" ] || [ -z "$TRACK_NAME" ] || [ -z "$ASSEMBLY_NAME" ] || [ -z "$TRACK_ID" ]; then
-  echo "Usage: $0 <track.gz> <track_name> <assembly_name> <track_id> [category] [select_in_default_session]" >&2
+  echo "Usage: $0 <track.gz> <track_name> <assembly_name> <track_id> [category] [select_in_default_session] [text_index]" >&2
   exit 1
 fi
 
@@ -69,6 +70,27 @@ jbrowse add-track "$TRACK_FILE" \
   "${CATEGORY_ARG[@]}"
 
 echo "JBrowse2 track added successfully."
+
+if [ "$TEXT_INDEX" = "true" ]; then
+  # An index of this track alone (trix/<trackId>.*, referenced from the track's
+  # own config), never the assembly's shared aggregate index: that one already
+  # holds the annotation track (setup_jbrowse2_gff.sh), and text-index skips an
+  # indexed assembly without --force or rebuilds it from the listed tracks only
+  # with it. --force only redoes this track, so a requeued job reindexes it.
+  # text-index reads only these adapter types and exits 1 on any other track,
+  # so on any other track (bigwig, BED, ...) textIndex is ignored, as the API
+  # documents, rather than failing a track that is already added.
+  ADAPTER_TYPE=$(jq -r --arg id "$TRACK_ID" '.tracks[]? | select(.trackId == $id) | .adapter.type // empty' "$DATA_DIR/config.json")
+  case "$ADAPTER_TYPE" in
+    Gff3TabixAdapter | Gff3Adapter | VcfTabixAdapter | VcfAdapter)
+      echo "Indexing track '${TRACK_ID}' for text search..."
+      jbrowse text-index --perTrack --tracks="$TRACK_ID" --force --out "$DATA_DIR"
+      ;;
+    *)
+      echo "Not indexing track '${TRACK_ID}' for text search: only GFF3 and VCF tracks can be indexed (adapter: ${ADAPTER_TYPE:-unknown})."
+      ;;
+  esac
+fi
 
 if [ "$SELECT_IN_DEFAULT_SESSION" = "true" ]; then
   echo "Selecting track '${TRACK_ID}' by default for assembly '${ASSEMBLY_NAME}'..."

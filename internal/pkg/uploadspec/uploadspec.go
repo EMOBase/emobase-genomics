@@ -35,22 +35,25 @@ func ValidateJBrowseTrackMeta(meta map[string]string) error {
 	if strings.TrimSpace(meta["trackName"]) == "" {
 		return errors.New("jbrowse.track uploads require a \"trackName\" metadata field")
 	}
-	_, err := parseSelectInDefaultSession(meta)
+	if _, err := parseTrackBool(meta, "selectInDefaultSession"); err != nil {
+		return err
+	}
+	_, err := parseTrackBool(meta, "textIndex")
 	return err
 }
 
-// parseSelectInDefaultSession reads the optional selectInDefaultSession field,
-// trimmed. Empty means false. A value strconv.ParseBool cannot read is an error,
-// not false: a "yes", or a checkbox's "on", would otherwise leave the track out
-// of the default session with nothing telling the uploader why.
-func parseSelectInDefaultSession(meta map[string]string) (bool, error) {
-	v := strings.TrimSpace(meta["selectInDefaultSession"])
+// parseTrackBool reads an optional jbrowse.track boolean field (selectInDefaultSession,
+// textIndex), trimmed. Empty means false. A value strconv.ParseBool cannot read is an
+// error, not false: a "yes", or a checkbox's "on", would otherwise leave the track out
+// of the default session, or out of text search, with nothing telling the uploader why.
+func parseTrackBool(meta map[string]string, field string) (bool, error) {
+	v := strings.TrimSpace(meta[field])
 	if v == "" {
 		return false, nil
 	}
 	b, err := strconv.ParseBool(v)
 	if err != nil {
-		return false, errors.New("jbrowse.track \"selectInDefaultSession\" metadata field must be \"true\" or \"false\"")
+		return false, fmt.Errorf("jbrowse.track %q metadata field must be \"true\" or \"false\"", field)
 	}
 	return b, nil
 }
@@ -75,7 +78,11 @@ func NewJBrowseTrackJob(versionID uint64, assemblyVersionID *uint64, fileID, fil
 	if assemblyVersionID == nil {
 		return nil, errors.New("jbrowse.track files must belong to an assembly")
 	}
-	selectInDefaultSession, err := parseSelectInDefaultSession(meta)
+	selectInDefaultSession, err := parseTrackBool(meta, "selectInDefaultSession")
+	if err != nil {
+		return nil, err
+	}
+	textIndex, err := parseTrackBool(meta, "textIndex")
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +94,7 @@ func NewJBrowseTrackJob(versionID uint64, assemblyVersionID *uint64, fileID, fil
 		FileID:                 fileID,
 		Category:               strings.TrimSpace(meta["category"]),
 		SelectInDefaultSession: selectInDefaultSession,
+		TextIndex:              textIndex,
 	})
 }
 
@@ -116,6 +124,9 @@ type BundleSpec struct {
 	ChildJobType  string
 	// Columns is the manifest.csv header; "fileName" names the archive entry.
 	Columns []string
+	// OptionalColumns may also appear in the header, but need not: a manifest
+	// written before one was added still loads, reading it as empty.
+	OptionalColumns []string
 	// UniqueColumn, if set, must not repeat across rows of one bundle.
 	UniqueColumn string
 	Validate     func(meta map[string]string) error
@@ -139,11 +150,12 @@ var Bundles = map[string]BundleSpec{
 		},
 	},
 	entity.FileTypeJBrowseTrackBundle: {
-		ChildFileType: entity.FileTypeJBrowseTrack,
-		ChildJobType:  entity.JobTypeJBrowseTrack,
-		Columns:       []string{"fileName", "trackName", "category", "selectInDefaultSession"},
-		UniqueColumn:  "trackName",
-		Validate:      ValidateJBrowseTrackMeta,
-		NewJob:        NewJBrowseTrackJob,
+		ChildFileType:   entity.FileTypeJBrowseTrack,
+		ChildJobType:    entity.JobTypeJBrowseTrack,
+		Columns:         []string{"fileName", "trackName", "category", "selectInDefaultSession"},
+		OptionalColumns: []string{"textIndex"},
+		UniqueColumn:    "trackName",
+		Validate:        ValidateJBrowseTrackMeta,
+		NewJob:          NewJBrowseTrackJob,
 	},
 }

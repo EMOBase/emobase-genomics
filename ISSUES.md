@@ -160,7 +160,9 @@ noted); **Likely** means it depends on runtime behavior nobody has checked yet.
 - **Where:** `Dockerfile:51` downloads the latest `@jbrowse/cli`.
 - **Problem:** `delete_jbrowse_track.sh` relies on CLI behavior: `remove-track` exits 0 for an
   unknown track ID and leaves the copied files and the default-session entry behind, and
-  track configs list their files as `.uri`. Verified with 4.2.0 locally and with 4.3.0 in the
+  track configs list their files as `.uri`, including the `trix/` files of a per-track
+  text index (`text-index --perTrack`, which exits 1 for a track type it can't index, so
+  `add_jbrowse_track.sh` copies its list of indexable adapter types). Verified with 4.2.0 locally and with 4.3.0 in the
   image (2026-11-01); a later release could change any of it.
 - **Fix idea:** pin the version.
 - **Status:** Confirmed (code).
