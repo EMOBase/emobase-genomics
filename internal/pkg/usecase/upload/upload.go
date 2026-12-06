@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -862,13 +863,14 @@ var ErrVersionNotFound = errors.New("version not found")
 
 var ErrUnknownBundleType = errors.New("unknown bundle file type")
 
-// ManifestColumns returns the manifest.csv header for a bundle file type.
+// ManifestColumns returns the manifest.csv header for a bundle file type,
+// optional columns included.
 func (uc *UseCase) ManifestColumns(fileType string) ([]string, error) {
 	spec, ok := uploadspec.Bundles[fileType]
 	if _, accepted := allowedFileTypes[fileType]; !ok || !accepted {
 		return nil, ErrUnknownBundleType
 	}
-	return spec.Columns, nil
+	return append(slices.Clone(spec.Columns), spec.OptionalColumns...), nil
 }
 
 // UploadFileSummary is the API-facing representation of an upload file.

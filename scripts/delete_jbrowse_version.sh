@@ -22,6 +22,16 @@ fi
 exec 200>"$DATA_DIR/.jbrowse-config.lock"
 flock -x 200
 
+# Per-track text indexes (add_jbrowse_track.sh) are named after the track, not
+# the assembly, so the prefix match at the end misses them: read them from the
+# tracks removed below before they are gone.
+TRACK_INDEX_URIS=$(jq -r --arg version "$VERSION" '
+  .tracks[]?
+  | select((.assemblyNames // []) == [$version])
+  | .textSearching.textSearchAdapter? // empty
+  | .. | .uri? // empty
+' "$CONFIG")
+
 echo "Removing JBrowse2 assembly, tracks, text-search entries, and default-session views for version ${VERSION}..."
 jq --arg version "$VERSION" '
   (
@@ -78,5 +88,12 @@ if [ -d "$DATA_DIR/trix" ]; then
   find "$DATA_DIR/trix" -maxdepth 1 -type f \
     \( -name "${VERSION}.*" -o -name "${VERSION}_meta.json" \) -delete
 fi
+
+while IFS= read -r uri; do
+  # Only a plain file name inside trix/: never another path, ".." or a URL.
+  case "$uri" in trix/*) ;; *) continue ;; esac
+  case "${uri#trix/}" in */* | . | .. | "") continue ;; esac
+  rm -f -- "$DATA_DIR/$uri"
+done <<<"$TRACK_INDEX_URIS"
 
 echo "JBrowse2 cleanup complete for version ${VERSION}."

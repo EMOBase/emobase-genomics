@@ -269,7 +269,11 @@ multiple workers/scripts — **all writers must flock `/web/data/.jbrowse-config
 before touching it (a previously-fixed data-loss bug; see any script that writes
 `config.json` for the pattern). `jbrowse remove-track` only edits `config.json`: it leaves
 the track's copied data files in the public web root and its id in the default session, so
-`delete_jbrowse_track.sh` removes both (files only if no other track uses them).
+`delete_jbrowse_track.sh` removes both (files only if no other track uses them). A track uploaded
+with `textIndex` gets its own text index (`text-index --perTrack`: `trix/{trackId}.*`, named in
+the track's `textSearching`), never the assembly's aggregate one, which holds the annotation
+track and which `text-index` skips once built (or, with `--force`, rebuilds from the listed tracks
+only); both delete scripts remove those files.
 
 JBrowse2 assembly/track creation (`*_SETUP_JBROWSE2` jobs) happens at **upload**
 completion, independent of whether/when a version is released — every Assembly Version

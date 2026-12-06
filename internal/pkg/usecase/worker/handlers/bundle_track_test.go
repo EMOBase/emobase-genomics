@@ -131,3 +131,37 @@ func TestBundleHandler_TrackRerunCreatesNoDuplicates(t *testing.T) {
 			len(files.created)-firstFiles, len(jobs.created)-firstJobs)
 	}
 }
+
+// textIndex came after the manifest template, so it is an optional column: a
+// manifest made from the older template, without it, must still load, its tracks
+// left out of text search. When the column is there, each row decides for its
+// own track.
+func TestBundleHandler_TextIndexColumnIsOptional(t *testing.T) {
+	textIndexOf := func(t *testing.T, manifest string) map[string]bool {
+		t.Helper()
+		h, _, jobs, job, _ := trackBundle(t, manifest, 7)
+		if _, err := h.Handle(context.Background(), job); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, j := range jobs.created {
+			var p jobpayload.JBrowseTrackPayload
+			if err := json.Unmarshal(*j.Payload, &p); err != nil {
+				t.Fatal(err)
+			}
+			got[p.TrackName] = p.TextIndex
+		}
+		return got
+	}
+
+	if got := textIndexOf(t, trackManifest); len(got) != 2 || got["Pre-blastoderm"] || got["Second"] {
+		t.Errorf("manifest without textIndex: textIndex by track = %v, want both false", got)
+	}
+
+	withColumn := "fileName,trackName,category,selectInDefaultSession,textIndex\n" +
+		"t1.gff,Pre-blastoderm,RNA-Seq,true,true\n" +
+		"t2.gff.gz,Second,,false,\n"
+	if got := textIndexOf(t, withColumn); len(got) != 2 || !got["Pre-blastoderm"] || got["Second"] {
+		t.Errorf("manifest with textIndex: textIndex by track = %v, want only Pre-blastoderm", got)
+	}
+}

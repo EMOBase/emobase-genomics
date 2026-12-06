@@ -52,3 +52,45 @@ func TestTrackUpload_JobReadsTrimmedSelectInDefaultSession(t *testing.T) {
 		t.Error(`selectInDefaultSession " true" was read as false`)
 	}
 }
+
+// jbrowse text-index cannot read a bigwig and would fail the job after the track
+// was added, so asking to index one fails the upload before any data is sent.
+func TestTrackUpload_RejectsTextIndexForUnindexableTrack(t *testing.T) {
+	uc, _ := newTestUseCase()
+	_, err := preUpload(uc, tusd.MetaData{
+		"fileType":  entity.FileTypeJBrowseTrack,
+		"fileName":  "coverage.bw.gz",
+		"version":   "v1",
+		"assembly":  "7",
+		"trackName": "Coverage",
+		"textIndex": "true",
+	})
+	requireStatus(t, err, http.StatusBadRequest, "textIndex")
+}
+
+// A single upload must hand textIndex to its job, as a bundle row does, or the
+// track is never indexed.
+func TestTrackUpload_JobCarriesTextIndex(t *testing.T) {
+	uc, jobs := newTestUseCase()
+	_, err := uc.enqueueProcessJob(context.Background(), "u1", tusd.MetaData{
+		"fileType":           entity.FileTypeJBrowseTrack,
+		"fileName":           "genes.gff3.gz",
+		"_versionID":         "1",
+		"_assemblyVersionID": "7",
+		"trackName":          "Genes",
+		"textIndex":          "true",
+	}, "/uploads/v1/Tribolium/genes.gff3.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs.created) != 1 {
+		t.Fatalf("created %d jobs, want 1", len(jobs.created))
+	}
+	var p jobpayload.JBrowseTrackPayload
+	if err := json.Unmarshal(*jobs.created[0].Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	if !p.TextIndex {
+		t.Error("textIndex true was not carried into the job payload")
+	}
+}

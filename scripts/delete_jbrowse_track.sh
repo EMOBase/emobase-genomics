@@ -1,7 +1,8 @@
 #!/bin/bash
 # Deletes one JBrowse2 track: its config entry, its place in the default
-# session, and the data files `jbrowse add-track --load copy` copied into the
-# web root (the data file and its index). `jbrowse remove-track` alone only
+# session, the data files `jbrowse add-track --load copy` copied into the
+# web root (the data file and its index), and its own text index under trix/,
+# if add_jbrowse_track.sh made one. `jbrowse remove-track` alone only
 # removes the config entry, which left the copied files publicly served under
 # /jbrowse2/ and the default session pointing at a track that no longer exists.
 #
@@ -41,10 +42,11 @@ STILL_USED=$(jq -r '.. | .uri? // empty' "$CONFIG")
 
 while IFS= read -r uri; do
   [ -n "$uri" ] || continue
-  # Only a plain file name inside the data folder: never a path, ".." or a URL.
-  case "$uri" in
-    */* | . | ..)
-      echo "Not removing '$uri': not a file name in $DATA_DIR"
+  # Only a plain file name inside the data folder or its trix/ folder (the
+  # track's text index): never another path, ".." or a URL.
+  case "${uri#trix/}" in
+    */* | . | .. | "")
+      echo "Not removing '$uri': not a file name in $DATA_DIR or $DATA_DIR/trix"
       continue
       ;;
   esac
