@@ -208,15 +208,17 @@ func New(versionRepo IVersionRepository, appSettingsRepo IAppSettingsRepository,
 	}
 }
 
-func (uc *UseCase) ListVersions(ctx context.Context, page, pageSize int) (*VersionList, error) {
+// ListVersions returns a page of versions, newest first. A non-empty
+// speciesCode keeps only the versions holding an assembly of that species.
+func (uc *UseCase) ListVersions(ctx context.Context, speciesCode string, page, pageSize int) (*VersionList, error) {
 	offset := (page - 1) * pageSize
 
-	versions, err := uc.versionRepo.List(ctx, offset, pageSize)
+	versions, err := uc.versionRepo.List(ctx, speciesCode, offset, pageSize)
 	if err != nil {
 		return nil, err
 	}
 
-	total, err := uc.versionRepo.Count(ctx)
+	total, err := uc.versionRepo.Count(ctx, speciesCode)
 	if err != nil {
 		return nil, err
 	}

@@ -16,7 +16,7 @@ type versionUseCase interface {
 	CreateVersion(ctx context.Context, name string) (*entity.Version, error)
 	DeleteVersion(ctx context.Context, name string) error
 	ReleaseVersion(ctx context.Context, name string) (*ucversion.ReleaseResult, error)
-	ListVersions(ctx context.Context, page, pageSize int) (*ucversion.VersionList, error)
+	ListVersions(ctx context.Context, speciesCode string, page, pageSize int) (*ucversion.VersionList, error)
 	ListVersionsPublic(ctx context.Context, status string) ([]ucversion.VersionPublicItem, error)
 	GetVersionDetail(ctx context.Context, name string) (*ucversion.VersionDetail, error)
 	ListOrthologyFiles(ctx context.Context, name string, page, pageSize int) (*ucversion.OrthologyFileList, error)
@@ -52,7 +52,7 @@ func pageParams(c *gin.Context) (page, pageSize int) {
 func (h *VersionHandler) List(c *gin.Context) {
 	page, pageSize := pageParams(c)
 
-	result, err := h.uc.ListVersions(c.Request.Context(), page, pageSize)
+	result, err := h.uc.ListVersions(c.Request.Context(), c.Query("species"), page, pageSize)
 	if err != nil {
 		panic(err)
 	}

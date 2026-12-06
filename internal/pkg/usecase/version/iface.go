@@ -9,10 +9,10 @@ import (
 type IVersionRepository interface {
 	Create(ctx context.Context, v *entity.Version) error
 	FindByName(ctx context.Context, name string) (*entity.Version, error)
-	List(ctx context.Context, offset, limit int) ([]entity.Version, error)
+	List(ctx context.Context, speciesCode string, offset, limit int) ([]entity.Version, error)
 	ListPublic(ctx context.Context) ([]entity.Version, error)
 	ListNames(ctx context.Context) ([]string, error)
-	Count(ctx context.Context) (int, error)
+	Count(ctx context.Context, speciesCode string) (int, error)
 	Delete(ctx context.Context, id uint64) error
 }
 
