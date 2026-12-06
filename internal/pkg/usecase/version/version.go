@@ -209,40 +209,18 @@ func New(versionRepo IVersionRepository, appSettingsRepo IAppSettingsRepository,
 }
 
 // ListVersions returns a page of versions, newest first. A non-empty
-// speciesCode keeps only the versions holding an assembly of that species; a
-// non-empty status keeps only the versions whose rollup status (over all their
-// assemblies, as reported in each item) is that status.
-func (uc *UseCase) ListVersions(ctx context.Context, speciesCode, status string, page, pageSize int) (*VersionList, error) {
+// speciesCode keeps only the versions holding an assembly of that species.
+func (uc *UseCase) ListVersions(ctx context.Context, speciesCode string, page, pageSize int) (*VersionList, error) {
 	offset := (page - 1) * pageSize
+
+	versions, err := uc.versionRepo.List(ctx, speciesCode, offset, pageSize)
+	if err != nil {
+		return nil, err
+	}
 
 	total, err := uc.versionRepo.Count(ctx, speciesCode)
 	if err != nil {
 		return nil, err
-	}
-
-	// Status is computed, not stored, so the database can't filter or page by
-	// it: list every version, keep those with the status, then take the page.
-	listOffset, listLimit := offset, pageSize
-	if status != "" {
-		listOffset, listLimit = 0, total
-	}
-	versions, err := uc.versionRepo.List(ctx, speciesCode, listOffset, listLimit)
-	if err != nil {
-		return nil, err
-	}
-	if status != "" {
-		var matching []entity.Version
-		for _, v := range versions {
-			s, err := uc.computeVersionRollupStatus(ctx, v.ID)
-			if err != nil {
-				return nil, err
-			}
-			if s == status {
-				matching = append(matching, v)
-			}
-		}
-		total = len(matching)
-		versions = matching[min(offset, total):min(offset+pageSize, total)]
 	}
 
 	defaultVersionID, err := uc.appSettingsRepo.GetDefaultVersionID(ctx)
@@ -265,19 +243,16 @@ func (uc *UseCase) ListVersions(ctx context.Context, speciesCode, status string,
 		// TODO: N+1 queries for now since batch queries would be more complex to implement.
 		// If this becomes a performance bottleneck we can optimize later.
 		// Can always cache status for a version if needed to avoid computing on every request.
-		itemStatus := status // already computed for every version kept by the filter
-		if itemStatus == "" {
-			itemStatus, err = uc.computeVersionRollupStatus(ctx, v.ID)
-			if err != nil {
-				return nil, err
-			}
+		status, err := uc.computeVersionRollupStatus(ctx, v.ID)
+		if err != nil {
+			return nil, err
 		}
 
 		items[i] = VersionItem{
 			Version:       v,
 			IsDefault:     defaultVersionID != nil && *defaultVersionID == v.ID,
 			TotalFileSize: fileSizes[v.ID],
-			Status:        itemStatus,
+			Status:        status,
 		}
 	}
 
