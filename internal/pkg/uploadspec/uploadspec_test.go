@@ -60,12 +60,11 @@ func TestSelectInDefaultSession(t *testing.T) {
 	}
 }
 
-// textIndex makes a track findable from JBrowse2's search box. jbrowse text-index
-// reads only GFF3 and VCF tracks and fails on any other, after the track has
-// already been added, so the job would fail and leave the version in error. Such
-// a request must be refused at upload instead, like a value the server cannot
-// read. Bundle rows name plain files (t1.gff) and JBrowse2 reads the extension
-// in any case, so those still count as GFF3.
+// textIndex makes a track findable from JBrowse2's search box. Only GFF3 and VCF
+// tracks can be indexed, but a textIndex on any other file must not fail the
+// upload: add_jbrowse_track.sh ignores it there, so uploaders who tick it for a
+// bigwig aren't refused for it. A value the server cannot read is still refused,
+// as for selectInDefaultSession, since it would silently leave a GFF3 unindexed.
 func TestTextIndex(t *testing.T) {
 	cases := []struct {
 		fileName string
@@ -73,17 +72,14 @@ func TestTextIndex(t *testing.T) {
 		want     bool
 		invalid  bool
 	}{
-		{fileName: "coverage.bw.gz", value: "", want: false},
-		{fileName: "coverage.bw.gz", value: "false", want: false},
+		{fileName: "genes.gff3.gz", value: "", want: false},
+		{fileName: "genes.gff3.gz", value: "false", want: false},
 		{fileName: "genes.gff3.gz", value: "true", want: true},
-		{fileName: "genes.gff.gzip", value: "TRUE", want: true},
-		{fileName: "variants.vcf.gz", value: " true ", want: true},
-		{fileName: "t1.gff", value: "true", want: true},
-		{fileName: "GENES.GFF.gz", value: "true", want: true},
+		{fileName: "variants.vcf.gz", value: " TRUE ", want: true},
+		{fileName: "coverage.bw.gz", value: "true", want: true},
+		{fileName: "peaks.bed.gz", value: "true", want: true},
 		{fileName: "genes.gff3.gz", value: "yes", invalid: true},
-		{fileName: "coverage.bw.gz", value: "true", invalid: true},
-		{fileName: "peaks.bed.gz", value: "true", invalid: true},
-		{fileName: "reads.bam", value: "true", invalid: true},
+		{fileName: "coverage.bw.gz", value: "on", invalid: true},
 	}
 	asm := uint64(7)
 	for _, tc := range cases {
@@ -92,16 +88,13 @@ func TestTextIndex(t *testing.T) {
 
 			err := ValidateJBrowseTrackMeta(meta)
 			if tc.invalid {
-				if err == nil {
-					t.Fatalf("ValidateJBrowseTrackMeta accepted textIndex %q for %s", tc.value, tc.fileName)
-				}
-				if !strings.Contains(err.Error(), "textIndex") {
-					t.Errorf("error %q does not name textIndex", err)
+				if err == nil || !strings.Contains(err.Error(), "textIndex") {
+					t.Fatalf("ValidateJBrowseTrackMeta(textIndex %q) error = %v, want one naming textIndex", tc.value, err)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("textIndex %q on %s refused: %v", tc.value, tc.fileName, err)
 			}
 
 			job, err := NewJBrowseTrackJob(1, &asm, "f1", "/uploads/"+tc.fileName, meta)

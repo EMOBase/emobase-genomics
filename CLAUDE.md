@@ -273,7 +273,9 @@ the track's copied data files in the public web root and its id in the default s
 with `textIndex` gets its own text index (`text-index --perTrack`: `trix/{trackId}.*`, named in
 the track's `textSearching`), never the assembly's aggregate one, which holds the annotation
 track and which `text-index` skips once built (or, with `--force`, rebuilds from the listed tracks
-only); both delete scripts remove those files.
+only); both delete scripts remove those files. Only GFF3/VCF tracks are indexed: on any other
+adapter type the script ignores `textIndex` (`text-index` would exit 1 on it, failing a track that is
+already added), so uploads accept the flag on any track.
 
 JBrowse2 assembly/track creation (`*_SETUP_JBROWSE2` jobs) happens at **upload**
 completion, independent of whether/when a version is released — every Assembly Version

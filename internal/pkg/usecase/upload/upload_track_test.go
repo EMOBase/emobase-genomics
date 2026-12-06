@@ -53,19 +53,20 @@ func TestTrackUpload_JobReadsTrimmedSelectInDefaultSession(t *testing.T) {
 	}
 }
 
-// jbrowse text-index cannot read a bigwig and would fail the job after the track
-// was added, so asking to index one fails the upload before any data is sent.
-func TestTrackUpload_RejectsTextIndexForUnindexableTrack(t *testing.T) {
+// textIndex on a track that can't be indexed (only GFF3 and VCF can) is ignored
+// by add_jbrowse_track.sh, not refused: the upload must go through.
+func TestTrackUpload_AcceptsTextIndexForUnindexableTrack(t *testing.T) {
 	uc, _ := newTestUseCase()
-	_, err := preUpload(uc, tusd.MetaData{
+	if _, err := preUpload(uc, tusd.MetaData{
 		"fileType":  entity.FileTypeJBrowseTrack,
 		"fileName":  "coverage.bw.gz",
 		"version":   "v1",
 		"assembly":  "7",
 		"trackName": "Coverage",
 		"textIndex": "true",
-	})
-	requireStatus(t, err, http.StatusBadRequest, "textIndex")
+	}); err != nil {
+		t.Fatalf("textIndex on a bigwig was refused: %v", err)
+	}
 }
 
 // A single upload must hand textIndex to its job, as a bundle row does, or the

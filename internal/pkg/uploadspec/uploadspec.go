@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -39,28 +38,8 @@ func ValidateJBrowseTrackMeta(meta map[string]string) error {
 	if _, err := parseTrackBool(meta, "selectInDefaultSession"); err != nil {
 		return err
 	}
-	textIndex, err := parseTrackBool(meta, "textIndex")
-	if err != nil {
-		return err
-	}
-	if textIndex && !textIndexable(meta["fileName"]) {
-		return errors.New("jbrowse.track \"textIndex\" is only supported for GFF3 (.gff, .gff3) and VCF (.vcf) tracks")
-	}
-	return nil
-}
-
-// textIndexable reports whether `jbrowse text-index` can index a track stored
-// under fileName. It reads GFF3 and VCF tracks only, and fails on any other,
-// after add_jbrowse_track.sh has already added the track. The .gzip and .gz
-// suffixes come off first, as in that script; JBrowse2 reads the extension in
-// any case (U.GFF is a GFF3 track).
-func textIndexable(fileName string) bool {
-	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(fileName)), ".gzip")
-	switch path.Ext(strings.TrimSuffix(name, ".gz")) {
-	case ".gff", ".gff3", ".vcf":
-		return true
-	}
-	return false
+	_, err := parseTrackBool(meta, "textIndex")
+	return err
 }
 
 // parseTrackBool reads an optional jbrowse.track boolean field (selectInDefaultSession,

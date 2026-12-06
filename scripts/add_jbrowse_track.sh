@@ -77,10 +77,19 @@ if [ "$TEXT_INDEX" = "true" ]; then
   # holds the annotation track (setup_jbrowse2_gff.sh), and text-index skips an
   # indexed assembly without --force or rebuilds it from the listed tracks only
   # with it. --force only redoes this track, so a requeued job reindexes it.
-  # It indexes GFF3 and VCF tracks only and exits 1 on any other, so uploads
-  # refuse textIndex for those (uploadspec.ValidateJBrowseTrackMeta).
-  echo "Indexing track '${TRACK_ID}' for text search..."
-  jbrowse text-index --perTrack --tracks="$TRACK_ID" --force --out "$DATA_DIR"
+  # text-index reads only these adapter types and exits 1 on any other track,
+  # so on any other track (bigwig, BED, ...) textIndex is ignored, as the API
+  # documents, rather than failing a track that is already added.
+  ADAPTER_TYPE=$(jq -r --arg id "$TRACK_ID" '.tracks[]? | select(.trackId == $id) | .adapter.type // empty' "$DATA_DIR/config.json")
+  case "$ADAPTER_TYPE" in
+    Gff3TabixAdapter | Gff3Adapter | VcfTabixAdapter | VcfAdapter)
+      echo "Indexing track '${TRACK_ID}' for text search..."
+      jbrowse text-index --perTrack --tracks="$TRACK_ID" --force --out "$DATA_DIR"
+      ;;
+    *)
+      echo "Not indexing track '${TRACK_ID}' for text search: only GFF3 and VCF tracks can be indexed (adapter: ${ADAPTER_TYPE:-unknown})."
+      ;;
+  esac
 fi
 
 if [ "$SELECT_IN_DEFAULT_SESSION" = "true" ]; then

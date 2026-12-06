@@ -2581,7 +2581,7 @@ paths:
         | `trackName` | Conditional | Required when `fileType` is `jbrowse.track`. Human-readable display name for the JBrowse2 track. |
         | `category` | No | Only used when `fileType` is `jbrowse.track`. Comma-separated list of category labels used to group the track in the JBrowse2 track selector (e.g. `Alignments,My Lab`). |
         | `selectInDefaultSession` | No | Only used when `fileType` is `jbrowse.track`. Boolean (`true`/`false`, case-insensitive; empty or omitted means `false`). Any other value, such as `yes` or `on`, is rejected with 400 (in a bundle manifest, it fails the bundle job, naming the row). When `true`, the track is added to the assembly's default session (already selected/visible the first time a user opens that assembly in JBrowse2). |
-        | `textIndex` | No | Only used when `fileType` is `jbrowse.track`. Boolean, read like `selectInDefaultSession`. When `true`, the track gets its own JBrowse2 text index after it is added, so its features can be found from JBrowse2's search box. Only GFF3 (`.gff`, `.gff3`) and VCF (`.vcf`) tracks can be indexed (before the `.gz`): `true` on any other file is rejected with 400 (in a bundle manifest, it fails the bundle job, naming the row). |
+        | `textIndex` | No | Only used when `fileType` is `jbrowse.track`. Boolean, read like `selectInDefaultSession`. When `true`, the track gets its own JBrowse2 text index after it is added, so its features can be found from JBrowse2's search box. Only GFF3 and VCF tracks can be indexed: on any other track (e.g. bigwig, BED) `true` is accepted and ignored. |
 
         **Accepted `fileType` values:**
         - `genomic.fna`
