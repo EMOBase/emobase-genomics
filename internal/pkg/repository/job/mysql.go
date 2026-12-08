@@ -546,6 +546,13 @@ func (r *MySQLRepository) FindLatestByFileAndType(ctx context.Context, fileID st
 	return &j, nil
 }
 
+// UpdatePayload rewrites a job's payload, used by long-running handlers to
+// publish progress in a field the API already returns.
+func (r *MySQLRepository) UpdatePayload(ctx context.Context, id uint64, payload []byte) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE jobs SET payload = ? WHERE id = ?`, payload, id)
+	return err
+}
+
 func (r *MySQLRepository) HasActiveJobsByVersionID(ctx context.Context, versionID uint64) (bool, error) {
 	var count int
 	err := r.db.QueryRowContext(ctx,

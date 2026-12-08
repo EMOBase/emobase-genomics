@@ -35,6 +35,10 @@ type IBundleUploadFileRepository interface {
 type IBundleJobRepository interface {
 	Create(ctx context.Context, j *entity.Job) error
 	FindLatestByFileAndType(ctx context.Context, fileID string, jobType string) (*entity.Job, error)
+	// UpdatePayload rewrites a job's payload in place. Bundle extraction uses it
+	// to publish progress in the payload, which the API already returns, so the
+	// UI can show file counts without a schema change.
+	UpdatePayload(ctx context.Context, id uint64, payload []byte) error
 }
 
 // BundleHandler extracts a bundle archive (.tar.gz or .zip holding data files plus a
@@ -69,11 +73,48 @@ type bundleResult struct {
 	JobIDs  []uint64 `json:"jobIds"`
 }
 
+// bundleProgress is published under the job payload's "progress" key while a
+// bundle is extracted. The fields are generic (percent/current/total/unit/
+// message) so clients render any job type the same way; Details is the escape
+// hatch for type-specific extras such as the current file name.
+type bundleProgress struct {
+	Phase   string            `json:"phase"`
+	Percent *float64          `json:"percent,omitempty"`
+	Current *int              `json:"current,omitempty"`
+	Total   *int              `json:"total,omitempty"`
+	Unit    string            `json:"unit,omitempty"`
+	Message string            `json:"message,omitempty"`
+	Details map[string]string `json:"details,omitempty"`
+}
+
+func intPtr(v int) *int             { return &v }
+func float64Ptr(v float64) *float64 { return &v }
+
 func (h *BundleHandler) Handle(ctx context.Context, job entity.Job) (json.RawMessage, error) {
 	var payload jobpayload.ProcessPayload
 	if err := json.Unmarshal(*job.Payload, &payload); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal job payload: %w", err)
 	}
+
+	// Progress is written into the same payload JSON so the existing API
+	// response exposes it without a schema change. Keep the original fields
+	// intact and add/replace only "progress"; failures are logged, never fatal.
+	payloadFields := map[string]any{}
+	if job.Payload != nil {
+		_ = json.Unmarshal(*job.Payload, &payloadFields)
+	}
+	reportProgress := func(p bundleProgress) {
+		payloadFields["progress"] = p
+		raw, err := json.Marshal(payloadFields)
+		if err != nil {
+			log.Ctx(ctx).Warn().Err(err).Uint64("jobID", job.ID).Msg("failed to encode bundle progress")
+			return
+		}
+		if err := h.jobRepo.UpdatePayload(ctx, job.ID, raw); err != nil {
+			log.Ctx(ctx).Warn().Err(err).Uint64("jobID", job.ID).Msg("failed to record bundle progress")
+		}
+	}
+	reportProgress(bundleProgress{Phase: "validating", Message: "Reading archive…"})
 
 	version, err := h.versionRepo.FindByID(ctx, payload.VersionID)
 	if err != nil {
@@ -102,13 +143,47 @@ func (h *BundleHandler) Handle(ctx context.Context, job entity.Job) (json.RawMes
 		return nil, err
 	}
 
+	total := len(rows)
+	reportProgress(bundleProgress{
+		Phase:   "extracting",
+		Percent: float64Ptr(0),
+		Current: intPtr(0),
+		Total:   intPtr(total),
+		Unit:    "files",
+		Message: fmt.Sprintf("Extracting (0/%d files)", total),
+	})
+
 	// Pass 2: write each file gzipped into a per-bundle directory, so names
 	// never collide with other uploads of the same version.
 	dstDir := filepath.Join(filepath.Dir(payload.FilePath), bundleDirName(filepath.Base(payload.FilePath), payload.UploadFileID))
-	if err := extractBundle(payload.FilePath, dstDir); err != nil {
+	extracted := 0
+	if err := extractBundle(payload.FilePath, dstDir, func(name string, done bool) {
+		if done {
+			extracted++
+		}
+		pct := float64(extracted) * 100 / float64(total)
+		reportProgress(bundleProgress{
+			Phase:   "extracting",
+			Percent: float64Ptr(pct),
+			Current: intPtr(extracted),
+			Total:   intPtr(total),
+			Unit:    "files",
+			Message: fmt.Sprintf("Extracting (%d/%d files)", extracted, total),
+			Details: map[string]string{"file": name},
+		})
+	}); err != nil {
 		h.removeDirIfNoChildren(ctx, dstDir, payload.UploadFileID, rows)
 		return nil, err
 	}
+
+	reportProgress(bundleProgress{
+		Phase:   "creating-jobs",
+		Percent: float64Ptr(100),
+		Current: intPtr(total),
+		Total:   intPtr(total),
+		Unit:    "files",
+		Message: fmt.Sprintf("Creating %d jobs", total),
+	})
 
 	// Children inherit the bundle's assembly: nil for version-scoped bundles
 	// (orthology), the one assembly the bundle covers otherwise.
@@ -582,8 +657,9 @@ func checkManifestHeader(header, columns, optional []string) error {
 // dstDir under its storedName, gzipping plain files and copying
 // already-gzipped ones unchanged. Each file is written to a temp name and
 // renamed into place, so a rerun never truncates a file that a child job may
-// already be reading.
-func extractBundle(archivePath, dstDir string) error {
+// already be reading. onFile, when set, is called before (done=false) and after
+// (done=true) each data file, so callers can name the file being written.
+func extractBundle(archivePath, dstDir string, onFile func(name string, done bool)) error {
 	if err := os.MkdirAll(dstDir, 0755); err != nil {
 		return fmt.Errorf("failed to create bundle directory: %w", err)
 	}
@@ -595,8 +671,14 @@ func extractBundle(archivePath, dstDir string) error {
 		if name == "" || name == uploadspec.ManifestFileName {
 			return nil
 		}
+		if onFile != nil {
+			onFile(name, false)
+		}
 		if err := writeGzipped(m.body, filepath.Join(dstDir, storedName(name))); err != nil {
 			return fmt.Errorf("failed to extract %q: %w", name, err)
+		}
+		if onFile != nil {
+			onFile(name, true)
 		}
 		return nil
 	})

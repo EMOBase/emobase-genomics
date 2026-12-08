@@ -266,7 +266,7 @@ func TestExtractBundle_GzipsPlainFilesOnce(t *testing.T) {
 		tarEntry{name: "pre-no-suffix.tsv", body: gzipped(t, "pre-no-suffix-content")},
 	)
 	dst := filepath.Join(t.TempDir(), "bundle-id")
-	if err := extractBundle(p, dst); err != nil {
+	if err := extractBundle(p, dst, nil); err != nil {
 		t.Fatal(err)
 	}
 

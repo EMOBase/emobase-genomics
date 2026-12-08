@@ -165,3 +165,73 @@ func TestBundleHandler_TextIndexColumnIsOptional(t *testing.T) {
 		t.Errorf("manifest with textIndex: textIndex by track = %v, want only Pre-blastoderm", got)
 	}
 }
+
+// Bundle extraction can take minutes on a large archive. The worker publishes
+// its file count and phase in the job payload's "progress" object, which the
+// API already returns, so the UI can show that it is still moving.
+func TestBundleHandler_PublishesExtractionProgress(t *testing.T) {
+	h, _, jobs, job, _ := trackBundle(t, trackManifest, 7)
+	if _, err := h.Handle(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+
+	type progressUpdate struct {
+		UploadFileID string `json:"upload_file_id"`
+		Progress     struct {
+			Phase   string  `json:"phase"`
+			Percent float64 `json:"percent"`
+			Current int     `json:"current"`
+			Total   int     `json:"total"`
+			Message string  `json:"message"`
+			Details struct {
+				File string `json:"file"`
+			} `json:"details"`
+		} `json:"progress"`
+	}
+
+	updates := make([]progressUpdate, 0, len(jobs.updates))
+	for _, raw := range jobs.updates {
+		var u progressUpdate
+		if err := json.Unmarshal(raw, &u); err != nil {
+			t.Fatal(err)
+		}
+		if u.UploadFileID != testBundleID {
+			t.Errorf("update dropped the original payload field upload_file_id: %q", u.UploadFileID)
+		}
+		updates = append(updates, u)
+	}
+
+	// validating, extracting 0/2, start/done t1, start/done t2, creating-jobs.
+	if len(updates) != 7 {
+		t.Fatalf("got %d progress updates, want 7: %+v", len(updates), updates)
+	}
+	wantPhases := []string{"validating", "extracting", "extracting", "extracting", "extracting", "extracting", "creating-jobs"}
+	for i, want := range wantPhases {
+		if updates[i].Progress.Phase != want {
+			t.Errorf("update %d phase = %q, want %q", i, updates[i].Progress.Phase, want)
+		}
+	}
+
+	// While a large file is being written, current stays put but the message
+	// names it, so the UI does not look frozen mid-file.
+	inProgress := updates[4].Progress
+	if inProgress.Current != 1 || inProgress.Details.File != "t2.gff.gz" {
+		t.Errorf("in-progress update = %d done, file %q; want 1 done, t2.gff.gz",
+			inProgress.Current, inProgress.Details.File)
+	}
+	if inProgress.Message != "Extracting (1/2 files)" {
+		t.Errorf("in-progress message = %q, want Extracting (1/2 files)", inProgress.Message)
+	}
+
+	lastExtract := updates[5].Progress
+	if lastExtract.Current != 2 || lastExtract.Total != 2 || lastExtract.Percent != 100 {
+		t.Errorf("final extraction progress = %d/%d %.0f%%, want 2/2 100%%",
+			lastExtract.Current, lastExtract.Total, lastExtract.Percent)
+	}
+	if lastExtract.Details.File != "t2.gff.gz" {
+		t.Errorf("final extraction file = %q, want t2.gff.gz", lastExtract.Details.File)
+	}
+	if lastExtract.Message != "Extracting (2/2 files)" {
+		t.Errorf("message = %q", lastExtract.Message)
+	}
+}

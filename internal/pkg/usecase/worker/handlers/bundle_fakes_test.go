@@ -36,6 +36,9 @@ func (f *fakeBundleFiles) UpdateStatus(_ context.Context, id string, s entity.Up
 type fakeBundleJobs struct {
 	byFile  map[string]*entity.Job
 	created []*entity.Job
+	// updates keeps every payload written through UpdatePayload, in order, so
+	// tests can assert the progress the handler published.
+	updates [][]byte
 }
 
 func (f *fakeBundleJobs) Create(_ context.Context, j *entity.Job) error {
@@ -45,6 +48,11 @@ func (f *fakeBundleJobs) Create(_ context.Context, j *entity.Job) error {
 	if j.FileID != nil {
 		f.byFile[*j.FileID+"/"+j.Type] = &cp
 	}
+	return nil
+}
+
+func (f *fakeBundleJobs) UpdatePayload(_ context.Context, _ uint64, payload []byte) error {
+	f.updates = append(f.updates, append([]byte(nil), payload...))
 	return nil
 }
 
