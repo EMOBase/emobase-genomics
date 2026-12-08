@@ -83,9 +83,9 @@ func finalizeBlastRelease(ctx context.Context, jobRepo IJobRepository, appSettin
 		return nil
 	}
 
-	// Cosmetic but deterministic: with all track/bundle jobs DONE (release
-	// already refused otherwise), rebuild the manifest/upload order and apply
-	// it to each assembly. Best-effort: a failure must not fail the release.
+	// Track/category order is cosmetic. Rewrite it from the manifest/upload
+	// order recorded in the job rows (bundle manifest order, single uploads by
+	// upload time); a failure is logged, never fatal.
 	for _, asm := range assemblies {
 		if err := reorderAssemblyVersionTracks(ctx, jobRepo, asm); err != nil {
 			log.Ctx(ctx).Warn().Err(err).
