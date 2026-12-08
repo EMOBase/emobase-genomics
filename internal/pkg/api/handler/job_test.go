@@ -150,6 +150,9 @@ func TestJobHandlerListByVersion_FiltersByType(t *testing.T) {
 		{"one type", "/jobs?version=v1&type=GENOMIC.FNA:SETUP_BLAST", []float64{1, 3}},
 		{"no filter", "/jobs?version=v1", []float64{1, 2, 3}},
 		{"type with no jobs", "/jobs?version=v1&type=DSRNA.CSV", []float64{}},
+		{"two types", "/jobs?version=v1&type=GENOMIC.FNA:SETUP_BLAST&type=GENOMIC.GFF", []float64{1, 2, 3}},
+		{"duplicate type", "/jobs?version=v1&type=GENOMIC.GFF&type=GENOMIC.GFF", []float64{2}},
+		{"blank type is ignored", "/jobs?version=v1&type=&type=GENOMIC.GFF", []float64{2}},
 	} {
 		code, ids, body := listJobIDs(t, repo, tc.path)
 		if code != http.StatusOK || !slices.Equal(ids, tc.wantIDs) {
@@ -159,5 +162,8 @@ func TestJobHandlerListByVersion_FiltersByType(t *testing.T) {
 
 	if code, _, body := listJobIDs(t, repo, "/jobs?version=v1&type=genomic.fna:setup_blast"); code != http.StatusBadRequest || body["error"] != "invalid type filter" {
 		t.Errorf("unknown type: got %d %v, want 400 invalid type filter", code, body)
+	}
+	if code, _, body := listJobIDs(t, repo, "/jobs?version=v1&type=GENOMIC.GFF&type=genomic.fna:setup_blast"); code != http.StatusBadRequest || body["error"] != "invalid type filter" {
+		t.Errorf("unknown type among known ones: got %d %v, want 400 invalid type filter", code, body)
 	}
 }

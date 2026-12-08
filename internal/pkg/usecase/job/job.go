@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
@@ -49,12 +50,21 @@ func New(repo IJobRepository, versionRepo IVersionRepository) *UseCase {
 	return &UseCase{repo: repo, versionRepo: versionRepo}
 }
 
-// ListJobsByVersion returns the version's jobs, only those of jobType when it
-// is non-empty. An unknown jobType is ErrInvalidJobType rather than an empty
+// ListJobsByVersion returns the version's jobs, only those of jobTypes when it
+// is non-empty. The type parameter may be repeated, e.g. for a release's six
+// BLAST job types. An unknown type is ErrInvalidJobType rather than an empty
 // list, so a misspelled filter is not mistaken for "no such jobs".
-func (uc *UseCase) ListJobsByVersion(ctx context.Context, versionName, jobType string) ([]JobSummary, error) {
-	if _, ok := entity.JobDescriptions[jobType]; jobType != "" && !ok {
-		return nil, ErrInvalidJobType
+func (uc *UseCase) ListJobsByVersion(ctx context.Context, versionName string, jobTypes []string) ([]JobSummary, error) {
+	wanted := make(map[string]bool, len(jobTypes))
+	for _, t := range jobTypes {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		if _, ok := entity.JobDescriptions[t]; !ok {
+			return nil, ErrInvalidJobType
+		}
+		wanted[t] = true
 	}
 
 	v, err := uc.versionRepo.FindByName(ctx, versionName)
@@ -72,7 +82,7 @@ func (uc *UseCase) ListJobsByVersion(ctx context.Context, versionName, jobType s
 
 	summaries := make([]JobSummary, 0, len(jobs))
 	for _, j := range jobs {
-		if jobType != "" && j.Type != jobType {
+		if len(wanted) > 0 && !wanted[j.Type] {
 			continue
 		}
 		summaries = append(summaries, toJobSummary(j))

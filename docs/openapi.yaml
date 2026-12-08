@@ -2438,13 +2438,21 @@ paths:
         - name: type
           in: query
           required: false
+          style: form
+          explode: true
           schema:
-            $ref: '#/components/schemas/JobType'
-          description: Return only jobs of this type (exact match, case-sensitive). Omit to list every job.
-          example: GENOMIC.FNA:SETUP_BLAST
+            type: array
+            items:
+              $ref: '#/components/schemas/JobType'
+          description: |
+            Return only jobs of these types (exact match, case-sensitive).
+            Repeat the parameter to filter by several types, e.g.
+            `?type=GENOMIC.FNA:SETUP_BLAST&type=RNA.FNA:SETUP_BLAST`.
+            Omit it to list every job. An unknown type is a 400, not an empty list.
+          example: ["GENOMIC.FNA:SETUP_BLAST"]
       responses:
         '200':
-          description: The version's jobs (only those of `type`, when given), ordered by creation time ascending. Empty array when none match.
+          description: The version's jobs (only those of the requested types, when given), ordered by creation time ascending. Empty array when none match.
           content:
             application/json:
               schema:
