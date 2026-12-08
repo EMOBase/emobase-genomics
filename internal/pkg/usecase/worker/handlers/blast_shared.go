@@ -83,6 +83,18 @@ func finalizeBlastRelease(ctx context.Context, jobRepo IJobRepository, appSettin
 		return nil
 	}
 
+	// Track/category order is cosmetic. Rewrite it from the manifest/upload
+	// order recorded in the job rows (bundle manifest order, single uploads by
+	// upload time); a failure is logged, never fatal.
+	for _, asm := range assemblies {
+		if err := reorderAssemblyVersionTracks(ctx, jobRepo, asm); err != nil {
+			log.Ctx(ctx).Warn().Err(err).
+				Str("version", versionName).
+				Str("assembly", asm.AssemblyID()).
+				Msg("failed to reorder JBrowse2 tracks")
+		}
+	}
+
 	log.Ctx(ctx).Info().
 		Uint64("versionID", versionID).
 		Str("version", versionName).
