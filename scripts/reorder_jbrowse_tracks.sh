@@ -6,8 +6,10 @@
 # shows. The release worker rebuilds that order from the job rows and calls
 # this script.
 #
-# Only config.json.tracks is touched, under the shared .jbrowse-config.lock;
-# track data, indexes, the default session and other assemblies are unchanged.
+# Both config.json.tracks (track-selector order) and the matching
+# .defaultSession.views[].init.tracks (linear-view order) are rewritten, under
+# the shared .jbrowse-config.lock. Track data, indexes, default-session
+# membership and other assemblies are unchanged.
 set -euo pipefail
 
 ASSEMBLY_NAME="${1:-}"
@@ -36,15 +38,32 @@ fi
 
 TRACK_COUNT=$(jq '.tracks | length' "$CONFIG")
 
+# Track IDs selected in this assembly's default-session view(s), normalised to
+# plain strings. Used after the rewrite to prove the sort kept every selected
+# track and added none.
+viewTrackRefs() {
+  jq -c --arg asm "$ASSEMBLY_NAME" '
+    [ .defaultSession.views[]?
+      | select((.init.assembly // "") == $asm)
+      | (.init.tracks // [])[]
+      | if type == "object" then (.configuration // .trackId // "") elif type == "string" then . else "" end
+    ] | sort
+  ' "$1"
+}
+BEFORE_VIEW_TRACKS=$(viewTrackRefs "$CONFIG")
+
 # Replace this assembly's track slots with the same tracks sorted by the
 # supplied rank. Unknown tracks get a rank after every known one and keep
 # their current relative order. Other assemblies' positions are untouched.
 jq --arg asm "$ASSEMBLY_NAME" --argjson order "$ORDER_JSON" '
   def ismine($a): ((.assemblyNames // []) | index($a)) != null;
-  .tracks as $tracks
+  # Default-session entries are track IDs in the configs this repo writes, but
+  # JBrowse2 also accepts { configuration: <trackId> } objects. Rank both.
+  def trackRefId: if type == "object" then (.configuration // .trackId // "") elif type == "string" then . else "" end;
+  ($order | to_entries | map({key: .value, value: .key}) | from_entries) as $rank
+  | .tracks as $tracks
   | ([ $tracks | to_entries[] | select(.value | ismine($asm)) | .key ]) as $pos
   | ([ $tracks[] | select(ismine($asm)) ]) as $mine
-  | ($order | to_entries | map({key: .value, value: .key}) | from_entries) as $rank
   | ($mine | to_entries
        | sort_by([ ($rank[.value.trackId] // 1000000), .key ])
        | map(.value)) as $sorted
@@ -52,12 +71,37 @@ jq --arg asm "$ASSEMBLY_NAME" --argjson order "$ORDER_JSON" '
       .;
       .tracks[$pos[$i]] = $sorted[$i]
     )
+  # The linear view reads .defaultSession.views[].init.tracks, not .tracks, so
+  # apply the same rank there. Only reorder the tracks that are already
+  # selected; membership is untouched.
+  | if .defaultSession then
+      .defaultSession.views |= (
+        (. // [])
+        | map(
+            if (.init.assembly // "") == $asm
+            then .init.tracks |= (
+              (. // [])
+              | to_entries
+              | sort_by([ ($rank[(.value | trackRefId)] // 1000000), .key ])
+              | map(.value)
+            )
+            else . end
+          )
+      )
+    else . end
 ' "$CONFIG" > "$CONFIG.reorder.tmp"
 
 # Refuse to install a malformed rewrite: same track count, every entry an object.
 jq -e --argjson expected "$TRACK_COUNT" \
   '.tracks | (length == $expected) and (([.[] | type] | unique) == ["object"])' \
   "$CONFIG.reorder.tmp" >/dev/null
+
+AFTER_VIEW_TRACKS=$(viewTrackRefs "$CONFIG.reorder.tmp")
+if [ "$BEFORE_VIEW_TRACKS" != "$AFTER_VIEW_TRACKS" ]; then
+  echo "Refusing to install reorder: default-session track membership changed for ${ASSEMBLY_NAME}." >&2
+  rm -f "$CONFIG.reorder.tmp"
+  exit 1
+fi
 
 cp "$CONFIG" "$CONFIG.pre-reorder"
 mv "$CONFIG.reorder.tmp" "$CONFIG"

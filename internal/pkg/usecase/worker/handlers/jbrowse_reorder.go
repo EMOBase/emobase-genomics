@@ -94,8 +94,9 @@ func buildJBrowseTrackOrder(assemblyKey string, jobs []entity.Job) []string {
 }
 
 // reorderJBrowseTracks writes the order to reorder_jbrowse_tracks.sh on stdin.
-// The script takes the config lock, rewrites only this assembly's tracks, and
-// keeps a backup; it never touches track data or indexes.
+// The script takes the config lock and rewrites this assembly's .tracks order
+// plus the order of the tracks already selected in its default-session view;
+// it keeps a backup and never touches track data, indexes or membership.
 func reorderJBrowseTracks(ctx context.Context, assemblyKey string, order []string) error {
 	if len(order) == 0 {
 		return nil
@@ -121,8 +122,9 @@ func reorderJBrowseTracks(ctx context.Context, assemblyKey string, order []strin
 
 // reorderAssemblyVersionTracks is the release-time entry point: after every
 // track/bundle job is DONE, rebuild the manifest/upload order from the job
-// rows and apply it. It is best-effort — callers log and continue on error so
-// a cosmetic ordering problem never fails a release.
+// rows and apply it to both the track selector and the assembly's
+// default-session view. It is best-effort — callers log and continue on error
+// so a cosmetic ordering problem never fails a release.
 func reorderAssemblyVersionTracks(ctx context.Context, jobRepo IJobRepository, asm entity.AssemblyVersion) error {
 	jobs, err := jobRepo.FindByAssemblyVersionID(ctx, asm.ID)
 	if err != nil {
