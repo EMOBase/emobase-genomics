@@ -122,7 +122,7 @@ func (r *MySQLRepository) FindByAssemblyVersionID(ctx context.Context, assemblyV
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT id, version_id, assembly_version_id, file_id, type, description, status, payload, result_metadata
 		 FROM jobs WHERE assembly_version_id = ?
-		 ORDER BY created_at ASC, id ASC`,
+		 ORDER BY created_at ASC`,
 		assemblyVersionID,
 	)
 	if err != nil {

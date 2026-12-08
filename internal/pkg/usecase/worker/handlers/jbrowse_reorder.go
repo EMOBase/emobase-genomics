@@ -18,12 +18,10 @@ const reorderJBrowseTracksScript = "/app/scripts/reorder_jbrowse_tracks.sh"
 //
 // A bundle job's result_metadata lists its child job IDs in manifest.csv order;
 // a standalone JBROWSE.TRACK job (single upload) slots in at its own
-// created_at. Child jobs are expanded inside their bundle group and skipped in
-// the standalone pass. The annotation track created from genomic.gff is not a
-// JBROWSE.TRACK job and is always placed first.
-//
-// Jobs must be ordered by (created_at, id) — FindByAssemblyVersionID does that —
-// so a bundle is always seen before the children it created.
+// created_at. Child IDs are collected in a first pass, so a child row returned
+// before its bundle (equal created_at) is never mistaken for a single upload.
+// The annotation track created from genomic.gff is not a JBROWSE.TRACK job and
+// is always placed first.
 func buildJBrowseTrackOrder(assemblyKey string, jobs []entity.Job) []string {
 	trackByJob := make(map[uint64]string)
 	for _, j := range jobs {
@@ -39,7 +37,27 @@ func buildJBrowseTrackOrder(assemblyKey string, jobs []entity.Job) []string {
 		trackByJob[j.ID] = "track-" + payload.FileID
 	}
 
+	// Pass 1: every bundle's child job IDs, and its manifest order.
 	childJobIDs := make(map[uint64]bool)
+	bundleJobIDs := make(map[uint64][]uint64)
+	for _, j := range jobs {
+		if j.Type != entity.JobTypeJBrowseTrackBundle ||
+			j.Status != entity.JobStatusDone ||
+			j.ResultMetadata == nil {
+			continue
+		}
+		var result bundleResult
+		if err := json.Unmarshal(*j.ResultMetadata, &result); err != nil {
+			continue
+		}
+		bundleJobIDs[j.ID] = result.JobIDs
+		for _, jobID := range result.JobIDs {
+			childJobIDs[jobID] = true
+		}
+	}
+
+	// Pass 2: expand bundles in upload/manifest order and slot single uploads
+	// in by their position in the job list.
 	seen := make(map[string]bool)
 	order := make([]string, 0, len(trackByJob)+1)
 	add := func(trackID string) {
@@ -53,15 +71,7 @@ func buildJBrowseTrackOrder(assemblyKey string, jobs []entity.Job) []string {
 	for _, j := range jobs {
 		switch j.Type {
 		case entity.JobTypeJBrowseTrackBundle:
-			if j.Status != entity.JobStatusDone || j.ResultMetadata == nil {
-				continue
-			}
-			var result bundleResult
-			if err := json.Unmarshal(*j.ResultMetadata, &result); err != nil {
-				continue
-			}
-			for _, jobID := range result.JobIDs {
-				childJobIDs[jobID] = true
+			for _, jobID := range bundleJobIDs[j.ID] {
 				add(trackByJob[jobID])
 			}
 		case entity.JobTypeJBrowseTrack:

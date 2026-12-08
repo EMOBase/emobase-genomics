@@ -67,3 +67,25 @@ func TestBuildJBrowseTrackOrder_NoTracks(t *testing.T) {
 		t.Errorf("order = %v, want %v", got, want)
 	}
 }
+
+// A child row can be returned before its bundle when created_at ties. Child IDs
+// are collected first, so it must not be mistaken for a standalone upload.
+func TestBuildJBrowseTrackOrder_ChildBeforeBundle(t *testing.T) {
+	jobs := []entity.Job{
+		rawTrackJob(20, "f20", entity.JobStatusDone), // child, returned first
+		rawTrackJob(30, "single", entity.JobStatusDone),
+		rawBundleJob(10, []uint64{20, 21}, entity.JobStatusDone),
+		rawTrackJob(21, "f21", entity.JobStatusDone),
+	}
+
+	got := buildJBrowseTrackOrder("v1a1", jobs)
+	want := []string{
+		"v1a1.genomic.sorted.gff",
+		"track-single",
+		"track-f20",
+		"track-f21",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+}
