@@ -1,0 +1,122 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+
+	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/jobpayload"
+	"github.com/rs/zerolog/log"
+)
+
+const reorderJBrowseTracksScript = "/app/scripts/reorder_jbrowse_tracks.sh"
+
+// buildJBrowseTrackOrder reconstructs the upload order from existing job rows.
+//
+// A bundle job's result_metadata lists its child job IDs in manifest.csv order;
+// a standalone JBROWSE.TRACK job (single upload) slots in at its own
+// created_at. Child jobs are expanded inside their bundle group and skipped in
+// the standalone pass. The annotation track created from genomic.gff is not a
+// JBROWSE.TRACK job and is always placed first.
+//
+// Jobs must be ordered by (created_at, id) — FindByAssemblyVersionID does that —
+// so a bundle is always seen before the children it created.
+func buildJBrowseTrackOrder(assemblyKey string, jobs []entity.Job) []string {
+	trackByJob := make(map[uint64]string)
+	for _, j := range jobs {
+		if j.Type != entity.JobTypeJBrowseTrack ||
+			j.Status != entity.JobStatusDone ||
+			j.Payload == nil {
+			continue
+		}
+		var payload jobpayload.JBrowseTrackPayload
+		if err := json.Unmarshal(*j.Payload, &payload); err != nil || payload.FileID == "" {
+			continue
+		}
+		trackByJob[j.ID] = "track-" + payload.FileID
+	}
+
+	childJobIDs := make(map[uint64]bool)
+	seen := make(map[string]bool)
+	order := make([]string, 0, len(trackByJob)+1)
+	add := func(trackID string) {
+		if trackID == "" || seen[trackID] {
+			return
+		}
+		seen[trackID] = true
+		order = append(order, trackID)
+	}
+
+	for _, j := range jobs {
+		switch j.Type {
+		case entity.JobTypeJBrowseTrackBundle:
+			if j.Status != entity.JobStatusDone || j.ResultMetadata == nil {
+				continue
+			}
+			var result bundleResult
+			if err := json.Unmarshal(*j.ResultMetadata, &result); err != nil {
+				continue
+			}
+			for _, jobID := range result.JobIDs {
+				childJobIDs[jobID] = true
+				add(trackByJob[jobID])
+			}
+		case entity.JobTypeJBrowseTrack:
+			if childJobIDs[j.ID] {
+				continue
+			}
+			add(trackByJob[j.ID])
+		}
+	}
+
+	defaultTrack := assemblyKey + ".genomic.sorted.gff"
+	out := make([]string, 0, len(order)+1)
+	out = append(out, defaultTrack)
+	for _, trackID := range order {
+		if trackID != defaultTrack {
+			out = append(out, trackID)
+		}
+	}
+	return out
+}
+
+// reorderJBrowseTracks writes the order to reorder_jbrowse_tracks.sh on stdin.
+// The script takes the config lock, rewrites only this assembly's tracks, and
+// keeps a backup; it never touches track data or indexes.
+func reorderJBrowseTracks(ctx context.Context, assemblyKey string, order []string) error {
+	if len(order) == 0 {
+		return nil
+	}
+	body, err := json.Marshal(order)
+	if err != nil {
+		return fmt.Errorf("encode track order: %w", err)
+	}
+
+	cmd := exec.CommandContext(ctx, reorderJBrowseTracksScript, assemblyKey)
+	cmd.Stdin = bytes.NewReader(body)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("reorder tracks for %s: %w\noutput: %s", assemblyKey, err, out)
+	}
+	log.Ctx(ctx).Info().
+		Str("assembly", assemblyKey).
+		Int("tracks", len(order)).
+		Str("scriptOutput", string(out)).
+		Msg("reordered JBrowse2 tracks")
+	return nil
+}
+
+// reorderAssemblyVersionTracks is the release-time entry point: after every
+// track/bundle job is DONE, rebuild the manifest/upload order from the job
+// rows and apply it. It is best-effort — callers log and continue on error so
+// a cosmetic ordering problem never fails a release.
+func reorderAssemblyVersionTracks(ctx context.Context, jobRepo IJobRepository, asm entity.AssemblyVersion) error {
+	jobs, err := jobRepo.FindByAssemblyVersionID(ctx, asm.ID)
+	if err != nil {
+		return fmt.Errorf("list jobs for %s: %w", asm.AssemblyID(), err)
+	}
+	return reorderJBrowseTracks(ctx, asm.AssemblyID(), buildJBrowseTrackOrder(asm.AssemblyID(), jobs))
+}
