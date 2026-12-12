@@ -32,7 +32,14 @@ func Action(ctx context.Context, cmd *cli.Command) error {
 	case "up":
 		err = m.Up()
 	case "down":
-		err = m.Down()
+		// One migration at a time: m.Down() would apply every down migration
+		// and drop every table. With none applied, Steps reports a missing
+		// file, so say plainly that there is nothing to roll back.
+		if _, _, verr := m.Version(); errors.Is(verr, migrate.ErrNilVersion) {
+			log.Info().Msg("no migrations to roll back")
+			return nil
+		}
+		err = m.Steps(-1)
 	default:
 		return errors.New("invalid direction: must be 'up' or 'down'")
 	}
