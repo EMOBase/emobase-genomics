@@ -16,6 +16,8 @@ type versionUseCase interface {
 	CreateVersion(ctx context.Context, name string) (*entity.Version, error)
 	DeleteVersion(ctx context.Context, name string) error
 	ReleaseVersion(ctx context.Context, name string) (*ucversion.ReleaseResult, error)
+	ArchiveVersion(ctx context.Context, name string) (*entity.Version, error)
+	UnarchiveVersion(ctx context.Context, name string) (*entity.Version, error)
 	ListVersions(ctx context.Context, speciesCode string, page, pageSize int) (*ucversion.VersionList, error)
 	ListVersionsPublic(ctx context.Context, status string) ([]ucversion.VersionPublicItem, error)
 	GetVersionDetail(ctx context.Context, name string) (*ucversion.VersionDetail, error)
@@ -73,6 +75,49 @@ func (h *VersionHandler) Release(c *gin.Context) {
 			apires.Fail(c, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
+		if failVersionArchived(c, err) {
+			return
+		}
+		panic(err)
+	}
+
+	apires.OK(c, v)
+}
+
+// failVersionArchived replies 409 when err refuses a change to an archived
+// version, and reports whether it did.
+func failVersionArchived(c *gin.Context, err error) bool {
+	if errors.Is(err, ucversion.ErrVersionArchived) {
+		apires.Fail(c, http.StatusConflict, err.Error())
+		return true
+	}
+	return false
+}
+
+func (h *VersionHandler) Archive(c *gin.Context) {
+	v, err := h.uc.ArchiveVersion(c.Request.Context(), c.Param("name"))
+	if err != nil {
+		if errors.Is(err, ucversion.ErrVersionNotFound) {
+			apires.Fail(c, http.StatusNotFound, "version not found")
+			return
+		}
+		if errors.Is(err, ucversion.ErrVersionHasActiveJobs) {
+			apires.Fail(c, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		panic(err)
+	}
+
+	apires.OK(c, v)
+}
+
+func (h *VersionHandler) Unarchive(c *gin.Context) {
+	v, err := h.uc.UnarchiveVersion(c.Request.Context(), c.Param("name"))
+	if err != nil {
+		if errors.Is(err, ucversion.ErrVersionNotFound) {
+			apires.Fail(c, http.StatusNotFound, "version not found")
+			return
+		}
 		panic(err)
 	}
 
@@ -125,6 +170,9 @@ func (h *VersionHandler) Delete(c *gin.Context) {
 		}
 		if errors.Is(err, ucversion.ErrVersionHasActiveJobs) {
 			apires.Fail(c, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if failVersionArchived(c, err) {
 			return
 		}
 		panic(err)

@@ -141,6 +141,16 @@ for one assembly), JBrowse2 data, and BLAST databases (`blastdb.RemoveVersion` /
 being served, so `DeleteAssemblyVersion` also enqueues a `BLAST:RESTART` job (Version-scoped,
 no assembly or file), since only workers can restart the `blast` container.
 
+A Version can be **archived** (`POST /versions/:name/archive`, undone by `/unarchive`):
+`archived_at`/`archived_by` on `versions`, a flag kept apart from the computed status below.
+An archived Version takes no change until unarchived: tus upload creation, upload finish (an
+upload in progress is not waited for, it is refused when it finishes), `DeleteFile`, every
+assembly create/update/image/delete (`findWritableAssemblyVersion`), `ReleaseVersion` and
+`DeleteVersion` each return `ErrVersionArchived` (409). Archiving is refused while any of the
+Version's jobs is pending or running, so no job (or job it chains) changes it afterwards.
+Nothing else changes: it stays listed, searchable and served, and may be the default. Guard any
+new admin write to a Version the same way. The check is not locked (ISSUES.md A2).
+
 Status (`ComputeVersionStatus` over `StatusCountsByAssemblyVersionID` /
 `StatusCountsForSharedJobs`) counts only jobs that still describe the Version, so a failure
 can be cleared: the latest attempt per file and job type, the latest file-less job per type,

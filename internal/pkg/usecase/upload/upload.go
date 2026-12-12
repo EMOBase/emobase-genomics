@@ -171,6 +171,9 @@ func (uc *UseCase) handlePreUploadCreate(hook tusd.HookEvent) (tusd.HTTPResponse
 		return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, uploadError(http.StatusBadRequest,
 			fmt.Sprintf("version %q not found", meta["version"]))
 	}
+	if version.IsArchived() {
+		return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, uploadError(http.StatusConflict, ErrVersionArchived.Error())
+	}
 
 	// 7. Resolve the Assembly Version this upload belongs to, unless this is a
 	// version-scoped orthology upload. The id is used rather than the species
@@ -332,6 +335,20 @@ func (uc *UseCase) handlePreFinish(hook tusd.HookEvent) (tusd.HTTPResponse, erro
 
 	srcPath := filepath.Join(uc.uploadDir, upload.ID)
 	fileName := upload.MetaData["fileName"]
+
+	// Archiving does not wait for uploads in progress, so one may finish after
+	// its version was archived: it is refused, before it changes anything.
+	version, err := uc.versionRepo.FindByName(ctx, upload.MetaData["version"])
+	if err != nil {
+		log.Ctx(ctx).Err(err).Str("uploadID", upload.ID).Msg("version lookup failed in pre-finish hook")
+		return uc.discardUnstoredUpload(ctx, upload.ID)
+	}
+	if version != nil && version.IsArchived() {
+		log.Ctx(ctx).Warn().Str("uploadID", upload.ID).Msg("version archived during upload, discarding")
+		uc.removeUploadFiles(upload.ID)
+		_ = uc.uploadRepo.UpdateStatus(ctx, upload.ID, entity.UploadStatusFailed)
+		return tusd.HTTPResponse{}, uploadError(http.StatusConflict, ErrVersionArchived.Error())
+	}
 
 	if ok, err := hasArchiveMagic(srcPath, fileName); err != nil {
 		log.Ctx(ctx).Err(err).Str("uploadID", upload.ID).Msg("failed to read uploaded file for gzip check")
@@ -860,6 +877,7 @@ var ErrUploadFileNotFound = errors.New("upload file not found")
 var ErrUploadFileNotDeletable = errors.New("this file type does not support deletion")
 var ErrUploadFileDeletePending = errors.New("a delete job for this file is already pending or running")
 var ErrVersionNotFound = errors.New("version not found")
+var ErrVersionArchived = errors.New("version is archived; unarchive it first")
 
 var ErrUnknownBundleType = errors.New("unknown bundle file type")
 
@@ -933,6 +951,14 @@ func (uc *UseCase) DeleteFile(ctx context.Context, id string, deletedBy string) 
 	deleteJobType, ok := deletableFileTypes[f.FileType]
 	if !ok {
 		return nil, ErrUploadFileNotDeletable
+	}
+
+	v, err := uc.versionRepo.FindByID(ctx, f.VersionID)
+	if err != nil {
+		return nil, err
+	}
+	if v != nil && v.IsArchived() {
+		return nil, ErrVersionArchived
 	}
 
 	hasActive, err := uc.jobRepo.HasActiveJobOfTypeForFile(ctx, id, deleteJobType)

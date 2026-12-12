@@ -38,10 +38,10 @@ func (r *MySQLRepository) Create(ctx context.Context, v *entity.Version) error {
 func (r *MySQLRepository) FindByName(ctx context.Context, name string) (*entity.Version, error) {
 	v := &entity.Version{}
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, name, created_at, created_by, updated_at, updated_by
+		`SELECT id, name, created_at, created_by, updated_at, updated_by, archived_at, archived_by
 		 FROM versions WHERE name = ?`,
 		name,
-	).Scan(&v.ID, &v.Name, &v.CreatedAt, &v.CreatedBy, &v.UpdatedAt, &v.UpdatedBy)
+	).Scan(&v.ID, &v.Name, &v.CreatedAt, &v.CreatedBy, &v.UpdatedAt, &v.UpdatedBy, &v.ArchivedAt, &v.ArchivedBy)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -54,12 +54,13 @@ func (r *MySQLRepository) FindByName(ctx context.Context, name string) (*entity.
 func (r *MySQLRepository) FindByID(ctx context.Context, id uint64) (*entity.Version, error) {
 	v := &entity.Version{}
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, name, created_at, created_by, updated_at, updated_by
+		`SELECT id, name, created_at, created_by, updated_at, updated_by, archived_at, archived_by
 		 FROM versions WHERE id = ?`,
 		id,
 	).Scan(
 		&v.ID, &v.Name,
 		&v.CreatedAt, &v.CreatedBy, &v.UpdatedAt, &v.UpdatedBy,
+		&v.ArchivedAt, &v.ArchivedBy,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -79,7 +80,7 @@ const speciesFilterSQL = `(? = '' OR EXISTS (
 // only the versions holding an assembly of that species.
 func (r *MySQLRepository) List(ctx context.Context, speciesCode string, offset, limit int) ([]entity.Version, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, name, created_at, created_by, updated_at, updated_by
+		`SELECT id, name, created_at, created_by, updated_at, updated_by, archived_at, archived_by
 		 FROM versions WHERE `+speciesFilterSQL+` ORDER BY created_at DESC LIMIT ? OFFSET ?`,
 		speciesCode, speciesCode, limit, offset,
 	)
@@ -94,6 +95,7 @@ func (r *MySQLRepository) List(ctx context.Context, speciesCode string, offset, 
 		if err := rows.Scan(
 			&v.ID, &v.Name,
 			&v.CreatedAt, &v.CreatedBy, &v.UpdatedAt, &v.UpdatedBy,
+			&v.ArchivedAt, &v.ArchivedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -149,6 +151,27 @@ func (r *MySQLRepository) Count(ctx context.Context, speciesCode string) (int, e
 		speciesCode, speciesCode,
 	).Scan(&total)
 	return total, err
+}
+
+// Archive marks a version archived by the given user. An archived version is
+// left as is, keeping when and by whom it was first archived.
+func (r *MySQLRepository) Archive(ctx context.Context, id uint64, by string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE versions SET archived_at = CURRENT_TIMESTAMP, archived_by = ?, updated_by = ?
+		 WHERE id = ? AND archived_at IS NULL`,
+		by, by, id,
+	)
+	return err
+}
+
+// Unarchive clears a version's archived mark.
+func (r *MySQLRepository) Unarchive(ctx context.Context, id uint64, by string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE versions SET archived_at = NULL, archived_by = NULL, updated_by = ?
+		 WHERE id = ? AND archived_at IS NOT NULL`,
+		by, id,
+	)
+	return err
 }
 
 func (r *MySQLRepository) Delete(ctx context.Context, id uint64) error {

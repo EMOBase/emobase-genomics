@@ -85,6 +85,8 @@ func registerRoutes(router *gin.Engine, uploadUC *upload.UseCase, versionUC *ucv
 		authenticated.POST("/versions", versionHandler.Create)
 		authenticated.DELETE("/versions/:name", versionHandler.Delete)
 		authenticated.POST("/versions/:name/release", versionHandler.Release)
+		authenticated.POST("/versions/:name/archive", versionHandler.Archive)
+		authenticated.POST("/versions/:name/unarchive", versionHandler.Unarchive)
 
 		authenticated.POST("/versions/:name/assemblies", assemblyVersionHandler.Create)
 		authenticated.PATCH("/versions/:name/assemblies/:id", assemblyVersionHandler.Update)

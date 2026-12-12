@@ -8,6 +8,7 @@ import (
 
 type IVersionRepository interface {
 	FindByName(ctx context.Context, name string) (*entity.Version, error)
+	FindByID(ctx context.Context, id uint64) (*entity.Version, error)
 }
 
 type IAssemblyVersionRepository interface {

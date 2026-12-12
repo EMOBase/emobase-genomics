@@ -19,6 +19,10 @@ func (fakeUploadVersions) FindByName(_ context.Context, name string) (*entity.Ve
 	return &entity.Version{ID: 1, Name: name}, nil
 }
 
+func (fakeUploadVersions) FindByID(_ context.Context, id uint64) (*entity.Version, error) {
+	return &entity.Version{ID: id, Name: "v1"}, nil
+}
+
 type fakeUploadAssemblies struct{}
 
 func (fakeUploadAssemblies) FindByID(_ context.Context, id uint64) (*entity.AssemblyVersion, error) {

@@ -14,6 +14,8 @@ type IVersionRepository interface {
 	ListNames(ctx context.Context) ([]string, error)
 	Count(ctx context.Context, speciesCode string) (int, error)
 	Delete(ctx context.Context, id uint64) error
+	Archive(ctx context.Context, id uint64, by string) error
+	Unarchive(ctx context.Context, id uint64, by string) error
 }
 
 type IAppSettingsRepository interface {

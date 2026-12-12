@@ -247,3 +247,14 @@ their synonyms: its `OnFailure` deletes them by file ID, and synonym IDs don't i
 file. Accepted on 2026-11-01: re-upload until a GFF succeeds, which restores them. A real fix
 would put `file_id` into the synonym ID, which needs a rule in `genes.go` for which source's
 `SYMBOL`/`NAME` wins.
+
+### A2. Archiving checks a version's state without locking it
+
+Every change to a version reads whether it is archived, then writes, with no lock between
+(`ArchiveVersion` in `usecase/version`, and each guarded upload, file-delete, assembly,
+release and delete path). A change landing in the same instant as an archive can still go
+through, and so can a job a worker chains from one that finished just before (a GFF's
+JBrowse2 setup, a bundle's children, a release's promotion). Accepted on 2026-12-06: all of
+these are admin actions. Closing it would mean locking the version row
+(`SELECT … FOR UPDATE`) in archive and in every guarded write, which the upload and job paths
+aren't transactional enough for today.
