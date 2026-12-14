@@ -14,17 +14,16 @@ import (
 const setupBlastScript = "/app/scripts/setup_blast.sh"
 
 // SetupBlastHandler runs makeblastdb to build a SequenceServer-compatible
-// BLAST database from an uploaded file. Output paths and titles are computed
-// per job from the payload's AssemblyID/AssemblyName — BLAST DB filenames are
-// flat, per-(assembly, type) names under one shared blastDBPath, not 3 fixed
-// global slots, since every assembly under the default version is
-// simultaneously BLASTable.
+// BLAST database from an uploaded file. Output paths are computed per job from
+// the payload's AssemblyID — BLAST DB filenames are flat, per-(assembly, type)
+// names under one shared blastDBPath, not 3 fixed global slots, since every
+// assembly under every released Database Version is simultaneously BLASTable.
+// The makeblastdb title is "{version} — {assembly} {type}".
 type SetupBlastHandler struct {
 	dbType              string // makeblastdb -dbtype: "nucl" or "prot"
 	typeLabel           string // e.g. "Genome", "Protein", "RNA" — for the -title
 	dbSuffix            string // e.g. "genome", "protein", "rna" — for the -out filename
 	blastDBPath         string
-	blastTitle          string
 	containerName       string
 	jobRepo             IJobRepository
 	appSettingsRepo     IAppSettingsRepository
@@ -32,7 +31,7 @@ type SetupBlastHandler struct {
 }
 
 func NewSetupBlastHandler(
-	dbType, typeLabel, dbSuffix, blastDBPath, blastTitle, containerName string,
+	dbType, typeLabel, dbSuffix, blastDBPath, containerName string,
 	jobRepo IJobRepository,
 	appSettingsRepo IAppSettingsRepository,
 	assemblyVersionRepo IAssemblyVersionRepository,
@@ -42,7 +41,6 @@ func NewSetupBlastHandler(
 		typeLabel:           typeLabel,
 		dbSuffix:            dbSuffix,
 		blastDBPath:         blastDBPath,
-		blastTitle:          blastTitle,
 		containerName:       containerName,
 		jobRepo:             jobRepo,
 		appSettingsRepo:     appSettingsRepo,
@@ -58,7 +56,7 @@ func (h *SetupBlastHandler) Handle(ctx context.Context, job entity.Job) (json.Ra
 
 	assemblyID := entity.FormatAssemblyID(payload.VersionID, payload.AssemblyVersionID)
 	out := fmt.Sprintf("%s/%s-%s", h.blastDBPath, assemblyID, h.dbSuffix)
-	title := fmt.Sprintf("%s %s %s", h.blastTitle, payload.AssemblyName, h.typeLabel)
+	title := fmt.Sprintf("%s — %s %s", payload.VersionName, payload.AssemblyName, h.typeLabel)
 
 	cmd := exec.CommandContext(ctx, setupBlastScript,
 		payload.FilePath, h.dbType, title, out,

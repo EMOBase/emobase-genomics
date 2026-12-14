@@ -41,12 +41,12 @@ type defaultVersion struct{ id uint64 }
 
 func (d defaultVersion) GetDefaultVersionID(context.Context) (*uint64, error) { return &d.id, nil }
 
-// Deleting an assembly removes its BLAST databases, but the BLAST server keeps
-// serving them until it restarts, and only a worker can restart it. So when
-// the assembly was in the default (served) version, a BLAST:RESTART job must
-// be enqueued for that version. For another version, or an assembly that has
-// no databases, nothing is served, and a restart would only cut off other
-// users' running searches.
+// Deleting an assembly removes its BLAST databases. The blast container's
+// version_filter.rb drops databases whose files are gone, so they disappear
+// from the picker without a restart. For the default version we still enqueue a
+// BLAST:RESTART job as a belt-and-braces measure (only a worker can restart the
+// container). For another version, or an assembly that has no databases, no
+// restart is needed and one would only cut off other users' running searches.
 func TestDeleteAssemblyVersion_RemovesBlastDatabasesAndRestartsWhenServed(t *testing.T) {
 	for name, tc := range map[string]struct {
 		defaultID   uint64

@@ -56,7 +56,7 @@ both `null` when unset.
 | `status` from the whole Version's jobs | `status` rolled up across every assembly + orthology: `PROCESSING` > `ERROR` > `READY` > `DRAFT`. No file is required, so `MISSING_REQUIRED_FILE` now only means zero assemblies |
 
 ### `POST /versions/{name}/release` — same request, per-assembly behavior
-- Still no body. Now builds BLAST DBs **for every assembly**; all species are BLASTable at once once the Version is default.
+- Still no body. Now builds BLAST DBs **for every assembly**; all species are BLASTable at once once the Version is released. Every released Version keeps its DBs, so older versions stay BLASTable too (the blast server filters by the version selected in the site).
 - `jobs` in the response are one set per assembly; job payloads carry `assembly_id` / `assembly_name`.
 - `genomic.fna` is no longer required: an assembly may be released with any subset of files, or none. A missing `genomic.fna` / `protein.faa` / `rna.fna` enqueues a `GENOMIC.FNA:REMOVE_BLAST` / `PROTEIN.FAA:REMOVE_BLAST` / `RNA.FNA:REMOVE_BLAST` job for that assembly.
 - New `422`: no assemblies (`required file not uploaded: no Assembly Versions exist for this Database Version`).
