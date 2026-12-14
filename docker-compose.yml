@@ -164,7 +164,7 @@ services:
       - backend
 
   blast:
-    image: wurmlab/sequenceserver:latest
+    image: wurmlab/sequenceserver:v3.2.0
     container_name: emobase_genomics_blast
     restart: unless-stopped
     tty: true

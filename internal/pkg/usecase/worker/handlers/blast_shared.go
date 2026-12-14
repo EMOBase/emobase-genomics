@@ -6,10 +6,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
+	"strconv"
 
-	"github.com/EMOBase/emobase-genomics/internal/pkg/blastdb"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
 	"github.com/rs/zerolog/log"
 )
@@ -30,12 +32,14 @@ var blastJobTypes = []string{
 }
 
 // finalizeBlastRelease promotes the version to default, restarts the blast
-// container, cleans up the previous default version's now-superseded BLAST
-// files, and promotes every one of this version's assemblies' JBrowse2 views
-// to the front (all equally, since assemblies are fully symmetric — there is
-// no single "the" assembly anymore) once all blast setup/remove jobs for it
-// are done. ReleaseVersion already validates prerequisites before enqueuing
-// these jobs, so no further file-type checks are needed here.
+// container, and promotes every one of this version's assemblies' JBrowse2
+// views to the front (all equally, since assemblies are fully symmetric — there
+// is no single "the" assembly anymore) once all blast setup/remove jobs for it
+// are done. Other versions' databases are kept: the blast container's
+// version_filter.rb serves one version at a time, so nothing is stale just
+// because it is no longer the default. ReleaseVersion already validates
+// prerequisites before enqueuing these jobs, so no further file-type checks
+// are needed here.
 func finalizeBlastRelease(ctx context.Context, jobRepo IJobRepository, appSettingsRepo IAppSettingsRepository, assemblyVersionRepo IAssemblyVersionRepository, versionID uint64, versionName string, containerName, blastDBPath string) error {
 	hasPending, err := jobRepo.HasNonDoneJobOfTypesForVersion(ctx, versionID, blastJobTypes)
 	if err != nil {
@@ -46,25 +50,11 @@ func finalizeBlastRelease(ctx context.Context, jobRepo IJobRepository, appSettin
 		return nil
 	}
 
-	prevDefaultID, err := appSettingsRepo.GetDefaultVersionID(ctx)
-	if err != nil {
-		log.Ctx(ctx).Warn().Err(err).Msg("failed to read previous default version before promotion")
-		return nil
-	}
-
 	if err := appSettingsRepo.SetDefaultVersion(ctx, versionID); err != nil {
 		log.Ctx(ctx).Warn().Err(err).Uint64("versionID", versionID).Msg("failed to set default version after blast setup")
 		return nil
 	}
-
-	// BLAST DB filenames are keyed by assembly, not by "the" 3 fixed global
-	// slots today's single-species deployments used — so switching the
-	// default version no longer discards the previous default's files for
-	// free. Remove them explicitly, or SequenceServer would keep showing a
-	// stale, no-longer-default version's species alongside the current one.
-	if prevDefaultID != nil && *prevDefaultID != versionID {
-		removeStaleBlastFiles(ctx, blastDBPath, *prevDefaultID)
-	}
+	writeDefaultVersionMarker(ctx, blastDBPath, versionID)
 
 	if containerName != "" {
 		if err := restartDockerContainer(ctx, containerName); err != nil {
@@ -132,11 +122,28 @@ func setDefaultJBrowse2View(ctx context.Context, assemblyID string) error {
 	return nil
 }
 
-// removeStaleBlastFiles deletes every BLAST database file belonging to any
-// assembly under the given (now-superseded) Database Version ID.
-func removeStaleBlastFiles(ctx context.Context, blastDBPath string, oldVersionID uint64) {
-	if _, err := blastdb.RemoveVersion(blastDBPath, oldVersionID); err != nil {
-		log.Ctx(ctx).Warn().Err(err).Uint64("versionID", oldVersionID).Msg("failed to remove stale blast files")
+// defaultVersionMarker is read by the blast container's version_filter.rb when
+// a request carries neither ?version= nor a valid version cookie — e.g. the
+// portal's own /blast/ URL, which has no Astro page to resolve a version.
+const defaultVersionMarker = ".default-version"
+
+// writeDefaultVersionMarker records the current default Database Version beside
+// the BLAST databases, atomically so SequenceServer never reads a half-written
+// value. A failure is not fatal: the container then falls back to listing every
+// retained version.
+func writeDefaultVersionMarker(ctx context.Context, blastDBPath string, versionID uint64) {
+	if blastDBPath == "" {
+		return
+	}
+	marker := filepath.Join(blastDBPath, defaultVersionMarker)
+	tmp := marker + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strconv.FormatUint(versionID, 10)+"\n"), 0o644); err != nil {
+		log.Ctx(ctx).Warn().Err(err).Str("path", tmp).Msg("failed to write default BLAST version marker")
+		return
+	}
+	if err := os.Rename(tmp, marker); err != nil {
+		_ = os.Remove(tmp)
+		log.Ctx(ctx).Warn().Err(err).Str("path", marker).Msg("failed to move default BLAST version marker into place")
 	}
 }
 

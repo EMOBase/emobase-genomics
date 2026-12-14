@@ -955,8 +955,6 @@ func (uc *UseCase) DeleteVersion(ctx context.Context, name string) error {
 		log.Ctx(ctx).Warn().Err(err).Str("path", versionDir).Msg("failed to remove version directory during version delete")
 	}
 
-	// Not the default version (checked above), so its BLAST databases are not
-	// served; a release that failed part-way can still have left some.
 	if _, err := blastdb.RemoveVersion(uc.blastDBPath, v.ID); err != nil {
 		log.Ctx(ctx).Warn().Err(err).Str("version", v.Name).Msg("failed to remove BLAST databases during version delete")
 	}

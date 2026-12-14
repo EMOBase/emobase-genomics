@@ -37,9 +37,6 @@ type UploadsConfig struct {
 }
 
 type BlastConfig struct {
-	// DisplayName is used as the human-readable title prefix in makeblastdb
-	// (e.g. "Drosophila melanogaster" → "Drosophila melanogaster Genome").
-	DisplayName string `mapstructure:"display_name"`
 	// DBPath is the directory where makeblastdb writes its output databases.
 	DBPath string `mapstructure:"db_path"`
 	// ContainerName is the Docker container name of the blast service to restart

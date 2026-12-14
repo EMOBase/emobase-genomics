@@ -468,11 +468,12 @@ func (uc *UseCase) DeleteAssemblyVersion(ctx context.Context, versionName string
 	return nil
 }
 
-// removeBlastDatabases removes a deleted assembly's BLAST databases. Those of
-// the default version are being served, and the BLAST server keeps serving
-// them until it restarts, which only a worker can do (the API has no Docker
-// socket), so it enqueues a BLAST:RESTART job for the version. Failures are
-// logged: the assembly is already deleted.
+// removeBlastDatabases removes a deleted assembly's BLAST databases. The blast
+// container's version_filter.rb drops databases whose files are gone, so the
+// picker stops offering them without a restart. For the default version we
+// still enqueue a BLAST:RESTART job (only a worker has the Docker socket) as a
+// belt-and-braces measure, since that is the version most searches run
+// against. Failures are logged: the assembly is already deleted.
 func (uc *UseCase) removeBlastDatabases(ctx context.Context, v *entity.Version, asm *entity.AssemblyVersion) {
 	logger := log.Ctx(ctx).With().Str("assemblyID", asm.AssemblyID()).Logger()
 	removed, err := blastdb.RemoveAssembly(uc.blastDBPath, asm.AssemblyID())

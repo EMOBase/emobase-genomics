@@ -71,7 +71,6 @@ func Action(ctx context.Context, cmd *cli.Command) error {
 	dsrnaUC := ucdsrna.New(dsrnaRepo, batchSize)
 
 	blastDBPath := config.Blast.DBPath
-	blastTitle := config.Blast.DisplayName
 	blastContainerName := config.Blast.ContainerName
 	indexPrefix := config.Elasticsearch.IndexPrefix
 	appSettingsRepo := repoappsettings.New(db)
@@ -93,13 +92,13 @@ func Action(ctx context.Context, cmd *cli.Command) error {
 			uploadFileRepo, versionRepo, synonymRepo, indexPrefix,
 		),
 		entity.JobTypeGenomicFNASetupBlast: handlers.NewSetupBlastHandler(
-			"nucl", "Genome", "genome", blastDBPath, blastTitle, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
+			"nucl", "Genome", "genome", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
 		),
 		entity.JobTypeProteinFAASetupBlast: handlers.NewSetupBlastHandler(
-			"prot", "Protein", "protein", blastDBPath, blastTitle, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
+			"prot", "Protein", "protein", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
 		),
 		entity.JobTypeRNAFNASetupBlast: handlers.NewSetupBlastHandler(
-			"nucl", "RNA", "rna", blastDBPath, blastTitle, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
+			"nucl", "RNA", "rna", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
 		),
 		entity.JobTypeGenomicFNARemoveBlast: handlers.NewRemoveBlastHandler(
 			"genome", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
