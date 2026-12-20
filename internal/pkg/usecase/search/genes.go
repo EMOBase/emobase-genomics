@@ -27,6 +27,9 @@ type GeneDetail struct {
 	Symbol       string `json:"symbol,omitempty"`
 	FullName     string `json:"fullname,omitempty"`
 	AnnotationID string `json:"annotationId,omitempty"`
+	// PreviousIDs are the gene's identifiers in earlier annotations (OLD_ID
+	// synonyms), sorted and without duplicates.
+	PreviousIDs []string `json:"previousIds,omitempty"`
 
 	Start   *int   `json:"start,omitempty"`
 	End     *int   `json:"end,omitempty"`
@@ -157,6 +160,8 @@ func (uc *UseCase) GetGenesBySpecies(ctx context.Context, species, ids, symbol, 
 			k := assemblyDoc{assembly: assembly, id: fullGeneID}
 			detail := GeneDetail{ID: geneID, AssemblyVersionID: assemblyVersionIDOf(assembly), AssemblyKey: assembly}
 
+			detail.PreviousIDs = previousIDs(geneSynonymMap[k])
+
 			for _, s := range geneSynonymMap[k] {
 				switch s.Type {
 				case entity.SYNONYM_TYPE_SYMBOL:
@@ -196,6 +201,19 @@ func (uc *UseCase) GetGenesBySpecies(ctx context.Context, species, ids, symbol, 
 		}
 	}
 	return results, nil
+}
+
+// previousIDs returns the OLD_ID synonyms of one gene, sorted and without
+// duplicates; nil when it has none.
+func previousIDs(synonyms []entity.Synonym) []string {
+	var ids []string
+	for _, s := range synonyms {
+		if s.Type == entity.SYNONYM_TYPE_OLD_ID && s.Synonym != "" {
+			ids = append(ids, s.Synonym)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 // assemblyDoc identifies a document of one assembly: the same gene or sequence

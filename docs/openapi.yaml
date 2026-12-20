@@ -735,6 +735,15 @@ components:
           type: string
           description: Annotation identifier (OTHER synonym type, e.g. FlyBase CG number). Omitted when not present.
           example: CG1943
+        previousIds:
+          type: array
+          items:
+            type: string
+          description: |
+            The gene's identifiers in earlier annotations (OLD_ID synonym type), sorted and
+            without duplicates. Omitted when it has none. A gene that merged several earlier
+            genes lists all of them.
+          example: [TC000021]
         start:
           type: integer
           description: Genomic start position (1-based). Omitted when no genomic location is indexed.
@@ -1116,7 +1125,7 @@ paths:
         | `annotationId` | `OTHER` | Lookup by annotation identifier (e.g. FlyBase CG number) |
 
         The response shape is the same for all species. Fields that have no data for the
-        matched gene are omitted: `symbol`/`fullname`/`annotationId` when the species has no
+        matched gene are omitted: `symbol`/`fullname`/`annotationId`/`previousIds` when the species has no
         such synonyms indexed; `start`/`end`/`strand`/`seqname` when no genomic location is
         indexed; `mRNAs`/`proteins`/`CDS` when no sequences are indexed.
 
