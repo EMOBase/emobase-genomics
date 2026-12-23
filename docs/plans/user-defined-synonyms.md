@@ -122,20 +122,21 @@ Also suggests user-defined synonyms, ranked last.
      would add an entry with nothing but an ID.
 
 5. **Result limit**, in `FindByGenes`
-   ([es.go:280](../../internal/pkg/repository/synonym/es.go#L280)): raise `size` from 1000 to
+   ([es.go:271](../../internal/pkg/repository/synonym/es.go#L271)): raise `size` from 1000 to
    10000, Elasticsearch's default maximum. The limit covers all requested genes together, and
    anything beyond it is dropped silently and in no fixed order. More synonyms per gene make it
    easier to lose a symbol or transcript when many `ids` are requested.
 
 6. **Suggestions**, in `Suggest`
-   ([es.go:298](../../internal/pkg/repository/synonym/es.go#L298)): add one context with
+   ([es.go:289](../../internal/pkg/repository/synonym/es.go#L289)): add one context with
    `"prefix": true`, so it matches every user type: `CUSTOM:` without a species,
    `{species}|CUSTOM:` with one.
 
 7. **Failure cleanup**, in `OnFailure` of the synonym handler: use `DeleteByFileIDs`, which
    refreshes the index first. Found while testing: the plain delete by file ID could not see the
    rows indexed just before the failure, so they stayed searchable. This applied to every
-   `species.synonym` file.
+   `species.synonym` file. Deleting a file that failed before anything was indexed also failed,
+   because its index did not exist: a missing index now counts as nothing to delete.
 
 8. **Docs:** `docs/openapi.yaml` (accepted `species.synonym` files, `GeneDetail.synonyms`,
    suggestion ranking), `docs/api-changes-multi-species.md`, and the synonym notes in

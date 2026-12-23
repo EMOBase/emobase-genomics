@@ -77,12 +77,29 @@ func (r *ElasticSearchRepository) bulkIndex(
 }
 
 // DeleteByFileID removes all documents in indexName where file_id equals fileID.
+// The index is refreshed first, to see the documents a failed job indexed just
+// before its error. An index that doesn't exist has nothing to delete: a file
+// that failed before any was indexed must still be deletable.
 func (r *ElasticSearchRepository) DeleteByFileID(ctx context.Context, indexName, fileID string) error {
+	refreshRes, err := r.esClient.Indices.Refresh(
+		r.esClient.Indices.Refresh.WithContext(ctx),
+		r.esClient.Indices.Refresh.WithIndex(indexName),
+		r.esClient.Indices.Refresh.WithIgnoreUnavailable(true),
+	)
+	if err != nil {
+		return fmt.Errorf("failed to refresh %q: %w", indexName, err)
+	}
+	defer func() { _ = refreshRes.Body.Close() }()
+	if refreshRes.IsError() {
+		return fmt.Errorf("elasticsearch refresh failed: %s", refreshRes.String())
+	}
+
 	query := `{"query":{"term":{"file_id":"` + fileID + `"}}}`
 	res, err := r.esClient.DeleteByQuery(
 		[]string{indexName},
 		strings.NewReader(query),
 		r.esClient.DeleteByQuery.WithContext(ctx),
+		r.esClient.DeleteByQuery.WithIgnoreUnavailable(true),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to delete by file_id: %w", err)

@@ -122,3 +122,21 @@ func TestFindByGenes_AsksForTheMostESReturns(t *testing.T) {
 		t.Errorf("body %s, want %s", rt.Requests[0].Body, want)
 	}
 }
+
+// Deleting a file goes through the same refreshed delete, and a file that
+// failed before anything was indexed has no index, which must not make the
+// file undeletable: the admin would be stuck with it and its name.
+func TestDeleteByFileID_AcceptsAMissingIndex(t *testing.T) {
+	client, rt := estest.New(t, nil)
+	if err := New(client, 10).DeleteByFileID(context.Background(), "idx", "f1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.Requests) != 2 || rt.Requests[0].Path != "/idx/_refresh" || rt.Requests[1].Path != "/idx/_delete_by_query" {
+		t.Fatalf("requests %+v, want a refresh of idx, then a delete_by_query on idx", rt.Requests)
+	}
+	for _, r := range rt.Requests {
+		if !strings.Contains(r.Query, "ignore_unavailable=true") {
+			t.Errorf("%s params %q, want ignore_unavailable=true", r.Path, r.Query)
+		}
+	}
+}

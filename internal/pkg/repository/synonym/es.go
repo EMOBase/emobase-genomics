@@ -117,28 +117,17 @@ func (r *ElasticSearchRepository) bulkIndex(
 	return nil
 }
 
-// DeleteByFileID removes all documents in indexName where file_id equals fileID.
+// DeleteByFileID deletes the documents of indexName indexed from fileID, as
+// DeleteByFileIDs does.
 func (r *ElasticSearchRepository) DeleteByFileID(ctx context.Context, indexName, fileID string) error {
-	query := `{"query":{"term":{"file_id":"` + fileID + `"}}}`
-	res, err := r.esClient.DeleteByQuery(
-		[]string{indexName},
-		strings.NewReader(query),
-		r.esClient.DeleteByQuery.WithContext(ctx),
-	)
-	if err != nil {
-		return fmt.Errorf("failed to delete by file_id: %w", err)
-	}
-	defer func() { _ = res.Body.Close() }()
-
-	if res.IsError() {
-		return fmt.Errorf("elasticsearch delete_by_query failed: %s", res.String())
-	}
-	return nil
+	return r.DeleteByFileIDs(ctx, indexName, []string{fileID})
 }
 
 // DeleteByFileIDs deletes the documents of indexName indexed from any of
 // fileIDs. The index is refreshed first, and a document another file rewrote
-// since its match is left alone (conflicts=proceed).
+// since its match is left alone (conflicts=proceed). An index that doesn't
+// exist has nothing to delete: a file that failed before any was indexed must
+// still be deletable.
 func (r *ElasticSearchRepository) DeleteByFileIDs(ctx context.Context, indexName string, fileIDs []string) error {
 	if len(fileIDs) == 0 {
 		return nil
@@ -153,6 +142,7 @@ func (r *ElasticSearchRepository) DeleteByFileIDs(ctx context.Context, indexName
 	refreshRes, err := r.esClient.Indices.Refresh(
 		r.esClient.Indices.Refresh.WithContext(ctx),
 		r.esClient.Indices.Refresh.WithIndex(indexName),
+		r.esClient.Indices.Refresh.WithIgnoreUnavailable(true),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to refresh %q: %w", indexName, err)
@@ -167,6 +157,7 @@ func (r *ElasticSearchRepository) DeleteByFileIDs(ctx context.Context, indexName
 		bytes.NewReader(body),
 		r.esClient.DeleteByQuery.WithContext(ctx),
 		r.esClient.DeleteByQuery.WithConflicts("proceed"),
+		r.esClient.DeleteByQuery.WithIgnoreUnavailable(true),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to delete by file_ids: %w", err)
