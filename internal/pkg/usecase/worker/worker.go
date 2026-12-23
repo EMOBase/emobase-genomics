@@ -3,12 +3,11 @@ package worker
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/panics"
 	"github.com/rs/zerolog/log"
 )
 
@@ -106,15 +105,10 @@ type OnFailureHook interface {
 }
 
 // catchPanic runs fn and returns a panic in it as an error, so that one job
-// can't stop the worker and the other jobs it is running. It can't catch a
-// panic in a goroutine that fn starts, such as a parser's.
+// can't stop the worker and the other jobs it is running. A goroutine that fn
+// starts, such as a parser's, must defer panics.Catch itself.
 func catchPanic(fn func() error) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			log.Error().Interface("panic", r).Bytes("stack", debug.Stack()).Msg("job panicked")
-			err = fmt.Errorf("panic: %v", r)
-		}
-	}()
+	defer panics.Catch(func(e error) { err = e })
 	return fn()
 }
 

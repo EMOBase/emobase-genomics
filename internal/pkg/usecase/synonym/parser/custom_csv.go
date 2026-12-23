@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/panics"
 )
 
 const (
@@ -48,6 +49,7 @@ func (p *CustomCSVParser) Parse(ctx context.Context, r io.Reader) (<-chan entity
 	go func() {
 		defer close(synonymCh)
 		defer close(errCh)
+		defer panics.Catch(func(err error) { errCh <- err })
 
 		if err := p.parse(ctx, r, synonymCh); err != nil {
 			errCh <- err

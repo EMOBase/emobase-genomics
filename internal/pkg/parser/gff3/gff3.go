@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/EMOBase/emobase-genomics/internal/pkg/panics"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/parser/text"
 )
 
@@ -17,6 +18,7 @@ func ReadGFF3Records(ctx context.Context, f io.Reader) (<-chan GFF3Record, <-cha
 	go func() {
 		defer close(lineCh)
 		defer close(errCh)
+		defer panics.Catch(func(err error) { errCh <- err })
 
 		textCh, textErrCh := text.ReadLines(ctx, f)
 		lineNum := 0

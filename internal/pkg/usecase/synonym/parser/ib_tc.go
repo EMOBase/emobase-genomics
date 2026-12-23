@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/panics"
 )
 
 // IBTCParser parses dsRNA-to-gene mapping CSV files (ib_tc_*.csv for Tcas iB
@@ -29,6 +30,7 @@ func (p *IBTCParser) Parse(ctx context.Context, r io.Reader) (<-chan entity.Syno
 	go func() {
 		defer close(synonymCh)
 		defer close(errCh)
+		defer panics.Catch(func(err error) { errCh <- err })
 
 		scanner := bufio.NewScanner(r)
 		lineNum := 0
