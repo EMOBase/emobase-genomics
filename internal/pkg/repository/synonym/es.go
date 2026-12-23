@@ -23,7 +23,8 @@ func New(esClient *elasticsearch.Client, batchSize int) *ElasticSearchRepository
 }
 
 // suggestTypeBoosts are the synonym types Suggest suggests, ranked by boost.
-// Other types (TRANSCRIPT, PROTEIN) are never suggested.
+// Other types (TRANSCRIPT, PROTEIN) are never suggested. The last entry is the
+// prefix of every user-defined type.
 var suggestTypeBoosts = []struct {
 	synonymType string
 	boost       int
@@ -34,6 +35,7 @@ var suggestTypeBoosts = []struct {
 	{entity.SYNONYM_TYPE_DSRNA, 4},
 	{entity.SYNONYM_TYPE_OLD_ID, 4},
 	{entity.SYNONYM_TYPE_OTHER, 1},
+	{entity.SYNONYM_TYPE_CUSTOM_PREFIX, 1},
 }
 
 // synonymDoc is a synonym as stored: the synonym plus its species_type.
@@ -274,13 +276,14 @@ func (r *ElasticSearchRepository) FindBySynonyms(ctx context.Context, indexName 
 }
 
 // FindByGenes returns all synonym documents whose gene field matches any of the given gene IDs.
+// The size, ES's default maximum, covers all the genes together, and ES drops the rest silently.
 func (r *ElasticSearchRepository) FindByGenes(ctx context.Context, indexName string, genes []string) ([]entity.Synonym, error) {
 	if len(genes) == 0 {
 		return nil, nil
 	}
 	body, err := json.Marshal(map[string]any{
 		"query": map[string]any{"terms": map[string]any{"gene": genes}},
-		"size":  1000,
+		"size":  10000,
 	})
 	if err != nil {
 		return nil, err
@@ -289,7 +292,7 @@ func (r *ElasticSearchRepository) FindByGenes(ctx context.Context, indexName str
 }
 
 // Suggest returns up to 100 autocomplete suggestions for the given prefix,
-// ranked by synonym type (SYMBOL > NAME > CURRENT_ID/DSRNA/OLD_ID > OTHER).
+// ranked by synonym type (SYMBOL > NAME > CURRENT_ID/DSRNA/OLD_ID > OTHER/user-defined).
 // A non-empty species suggests only that species' synonyms, from
 // synonym.suggest_species; without one, every species' from synonym.suggest.
 func (r *ElasticSearchRepository) Suggest(ctx context.Context, indexName, prefix, species string) ([]string, error) {
@@ -304,6 +307,9 @@ func (r *ElasticSearchRepository) Suggest(ctx context.Context, indexName, prefix
 			context = speciesType(species, t.synonymType)
 		}
 		contexts[i] = map[string]any{"context": context, "boost": t.boost}
+		if t.synonymType == entity.SYNONYM_TYPE_CUSTOM_PREFIX {
+			contexts[i]["prefix"] = true
+		}
 	}
 	body, err := json.Marshal(map[string]any{
 		"size": 0,

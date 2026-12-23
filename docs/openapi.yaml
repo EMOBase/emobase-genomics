@@ -702,6 +702,19 @@ components:
           description: Right primer sequence. Omitted when not present.
           example: CTAGCTAGCT
 
+    GeneSynonym:
+      type: object
+      required: [type, synonym]
+      description: A user-defined synonym of a gene.
+      properties:
+        type:
+          type: string
+          description: The type as the user wrote it in the file. Free text, not one of the internal synonym types.
+          example: Lab name
+        synonym:
+          type: string
+          example: vermilion-2
+
     GeneDetail:
       type: object
       required: [id, assemblyVersionId, assemblyKey]
@@ -744,6 +757,14 @@ components:
             without duplicates. Omitted when it has none. A gene that merged several earlier
             genes lists all of them.
           example: [TC000021]
+        synonyms:
+          type: array
+          items:
+            $ref: '#/components/schemas/GeneSynonym'
+          description: |
+            The gene's user-defined synonyms, from the assembly's `species.synonym` CSV files,
+            sorted by type, then synonym. Omitted when it has none. Only user-defined ones:
+            the other synonym types have their own fields.
         start:
           type: integer
           description: Genomic start position (1-based). Omitted when no genomic location is indexed.
@@ -885,7 +906,7 @@ paths:
         - `SYMBOL` → boost 12
         - `NAME` → boost 8
         - `CURRENT_ID`, `DSRNA`, `OLD_ID` → boost 4
-        - `OTHER` → boost 1
+        - `OTHER` and user-defined synonyms → boost 1
 
         Duplicate suggestions are suppressed. Returns an empty array when no prefix
         match is found or the synonym index does not exist yet.
@@ -1125,9 +1146,12 @@ paths:
         | `annotationId` | `OTHER` | Lookup by annotation identifier (e.g. FlyBase CG number) |
 
         The response shape is the same for all species. Fields that have no data for the
-        matched gene are omitted: `symbol`/`fullname`/`annotationId`/`previousIds` when the species has no
+        matched gene are omitted: `symbol`/`fullname`/`annotationId`/`previousIds`/`synonyms` when the species has no
         such synonyms indexed; `start`/`end`/`strand`/`seqname` when no genomic location is
         indexed; `mRNAs`/`proteins`/`CDS` when no sequences are indexed.
+
+        No param matches user-defined synonyms: find their genes with `GET /search`, then
+        look the genes up by `ids`.
 
         A Database Version can hold several assemblies of one species. A gene found in more
         than one of them gets one entry per assembly (`assemblyVersionId`/`assemblyKey`),
@@ -2768,9 +2792,19 @@ paths:
         - `cds.fna`
         - `protein.faa`
         - `orthology.tsv` *(shared across the whole Version; takes no `assembly`; 1 active per version)*
-        - `species.synonym` *(requires `species` metadata; accepts `fb_synonym_*.tsv.gz` and `fbgn_fbtr_fbpp_*.tsv.gz` files, and dsRNA-to-gene mappings named `ib_tc*` or `dsrna_gene*` (2 columns: dsRNA ID, gene ID))*
+        - `species.synonym` *(requires `species` metadata; accepts `fb_synonym_*.tsv.gz` and `fbgn_fbtr_fbpp_*.tsv.gz` files, and dsRNA-to-gene mappings named `ib_tc*` or `dsrna_gene*` (2 columns: dsRNA ID, gene ID); any other `*.csv.gz` is read as user-defined synonyms, see below)*
         - `dsrna.csv` *(any species; 1 active per assembly — re-upload replaces that assembly's previous index)*
         - `jbrowse.track` *(multiple tracks allowed per assembly; requires `trackName` metadata; optional `category`; deletable)*
+
+        **User-defined synonyms** (`species.synonym`, a `*.csv.gz` whose name does not start with
+        `fb_synonym_`, `fbgn_fbtr_fbpp_`, `ib_tc` or `dsrna_gene`):
+
+        - A UTF-8, comma-separated CSV whose first line is exactly the columns `gene_id`, `type` and `synonym`, in any order. All three values are required on every row; empty rows are skipped.
+        - `gene_id` has no species prefix. It is not checked against the assembly's genes: a synonym of an unknown gene is found by `GET /search` but has no `GET /genes/{species}` entry.
+        - `type` is free text of at most 64 characters, without `:`. It never counts as one of the internal types, even when named like one (e.g. `SYMBOL`).
+        - `gene_id`, `type` and `synonym` together are limited to about 490 bytes.
+        - The job fails at the first bad row, naming its line, and none of the file's synonyms are kept. Delete the file, then upload the corrected one.
+        - The synonyms are found by `GET /search` and `GET /search/_suggest`, and returned in `synonyms` by `GET /genes/{species}`, for that assembly only.
 
         **One file per assembly** (`genomic.fna`, `genomic.gff`, `rna.fna`, `cds.fna`,
         `protein.faa`, `dsrna.csv`): when an upload of one of these types completes, the

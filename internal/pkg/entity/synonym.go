@@ -24,6 +24,11 @@ const (
 	SYNONYM_TYPE_TRANSCRIPT string = "TRANSCRIPT"
 	SYNONYM_TYPE_PROTEIN    string = "PROTEIN"
 	SYNONYM_TYPE_OTHER      string = "OTHER"
+
+	// SYNONYM_TYPE_CUSTOM_PREFIX starts the type of every user-defined synonym,
+	// followed by the user's own type ("CUSTOM:Lab name"). No type above may
+	// start with it, so a user's type never passes for one of them.
+	SYNONYM_TYPE_CUSTOM_PREFIX string = "CUSTOM:"
 )
 
 func (s *Synonym) GetID() string {

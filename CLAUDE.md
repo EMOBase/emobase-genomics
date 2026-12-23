@@ -347,6 +347,12 @@ UI.
   `delete_by_query` with `conflicts=proceed`, so a document the new file just rewrote is
   never deleted. The sequence template maps `file_id` as `keyword`; re-run `es:migrate`
   after changing a template (existing indices keep their mapping).
+- User-defined synonyms (a `species.synonym` `*.csv.gz` with the columns `gene_id,type,synonym`,
+  parsed by `CustomCSVParser` when no known file name matches in `parserForFile`) are stored with the
+  type `CUSTOM:` + the user's own (`entity.SYNONYM_TYPE_CUSTOM_PREFIX`), so a user's `SYMBOL` never
+  passes for the internal type; never start an internal type with it. `/genes` returns them,
+  without the prefix, in `synonyms` only, and they never make an assembly have a gene: the file may
+  name any gene ID. `Suggest` matches them all through one context with `"prefix": true`.
 - Synonym suggestions filter by species through one combined completion context,
   `species_type` = `"{species}|{type}"` on `synonym.suggest_species`, because ES matches a
   suggestion having *any one* of the query's contexts (separate species and type contexts
