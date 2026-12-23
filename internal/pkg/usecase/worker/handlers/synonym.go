@@ -23,7 +23,6 @@ type ISynonymUseCase interface {
 
 type ISynonymRepository interface {
 	SetAlias(ctx context.Context, indexName, aliasName, assemblyKey string) error
-	DeleteByFileID(ctx context.Context, indexName, fileID string) error
 	DeleteByFileIDs(ctx context.Context, indexName string, fileIDs []string) error
 }
 
@@ -149,7 +148,8 @@ func (h *SynonymHandler) OnComplete(ctx context.Context, job entity.Job, _ json.
 }
 
 // OnFailure removes any partially-inserted ES records for the file so the index
-// is not left in a dirty state.
+// is not left in a dirty state. The last ones were indexed just before the
+// failure, so it needs DeleteByFileIDs, which refreshes the index to see them.
 func (h *SynonymHandler) OnFailure(ctx context.Context, job entity.Job, _ error) error {
 	var payload jobpayload.SpeciesSynonymPayload
 	if err := json.Unmarshal(*job.Payload, &payload); err != nil {
@@ -166,7 +166,7 @@ func (h *SynonymHandler) OnFailure(ctx context.Context, job entity.Job, _ error)
 	aliasName := fmt.Sprintf("%s-synonym-%s", h.indexPrefix, indexname.FromVersionName(version.Name))
 	indexName := fmt.Sprintf("%s-%s-%d", aliasName, entity.FormatAssemblyID(payload.VersionID, payload.AssemblyVersionID), version.CreatedAt.Unix())
 
-	if err := h.synonymRepo.DeleteByFileID(ctx, indexName, payload.UploadFileID); err != nil {
+	if err := h.synonymRepo.DeleteByFileIDs(ctx, indexName, []string{payload.UploadFileID}); err != nil {
 		log.Ctx(ctx).Warn().Err(err).
 			Str("indexName", indexName).
 			Str("fileID", payload.UploadFileID).
