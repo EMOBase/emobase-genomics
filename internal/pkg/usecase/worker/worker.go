@@ -3,6 +3,8 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -103,6 +105,19 @@ type OnFailureHook interface {
 	OnFailure(ctx context.Context, job entity.Job, err error) error
 }
 
+// catchPanic runs fn and returns a panic in it as an error, so that one job
+// can't stop the worker and the other jobs it is running. It can't catch a
+// panic in a goroutine that fn starts, such as a parser's.
+func catchPanic(fn func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error().Interface("panic", r).Bytes("stack", debug.Stack()).Msg("job panicked")
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return fn()
+}
+
 func (w *Worker) processJob(ctx context.Context, job *entity.Job) {
 	logger := log.With().Uint64("jobID", job.ID).Str("jobType", job.Type).Logger()
 
@@ -116,14 +131,18 @@ func (w *Worker) processJob(ctx context.Context, job *entity.Job) {
 
 	logger.Info().Msg("processing job")
 
-	result, err := handler.Handle(ctx, *job)
+	var result json.RawMessage
+	err := catchPanic(func() (err error) {
+		result, err = handler.Handle(ctx, *job)
+		return err
+	})
 	if err != nil {
 		logger.Error().Err(err).Msg("job handler failed")
 		meta, _ := json.Marshal(map[string]string{"error": err.Error()})
 		_ = w.jobRepo.MarkFailed(ctx, job.ID, meta)
 
 		if hook, ok := handler.(OnFailureHook); ok {
-			if hookErr := hook.OnFailure(ctx, *job, err); hookErr != nil {
+			if hookErr := catchPanic(func() error { return hook.OnFailure(ctx, *job, err) }); hookErr != nil {
 				logger.Warn().Err(hookErr).Msg("post-failure hook failed")
 			}
 		}
@@ -138,7 +157,7 @@ func (w *Worker) processJob(ctx context.Context, job *entity.Job) {
 	logger.Info().Msg("job completed")
 
 	if hook, ok := handler.(OnCompleteHook); ok {
-		if err := hook.OnComplete(ctx, *job, result); err != nil {
+		if err := catchPanic(func() error { return hook.OnComplete(ctx, *job, result) }); err != nil {
 			logger.Warn().Err(err).Msg("post-completion hook failed")
 		}
 	}

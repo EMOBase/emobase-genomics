@@ -201,6 +201,8 @@ Uploads use `tus` (resumable uploads) via `usecase/upload`, mounted at `/uploads
 3. `cmd/worker` polls MySQL for pending jobs (`ClaimNextPending`), dispatches to a
    `map[jobType]Handler` in `internal/pkg/usecase/worker/handlers/`, marks the job
    `DONE`/`FAILED`, and calls optional `OnCompleteHook`/`OnFailureHook` on the handler.
+   A panic in a handler or hook is caught (`catchPanic`) and counts as its error; one in a goroutine
+   the handler starts is not, and still stops the worker.
    A separate ticker (`runStuckJobRecovery`) requeues jobs stuck in `RUNNING` past a
    configured timeout back to `PENDING`.
 4. Some uploads implicitly enqueue **multiple** jobs / chain later jobs based on other
