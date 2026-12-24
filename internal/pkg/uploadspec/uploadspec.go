@@ -93,6 +93,7 @@ func NewJBrowseTrackJob(versionID uint64, assemblyVersionID *uint64, fileID, fil
 		TrackName:              strings.TrimSpace(meta["trackName"]),
 		FileID:                 fileID,
 		Category:               strings.TrimSpace(meta["category"]),
+		Description:            strings.TrimSpace(meta["description"]),
 		SelectInDefaultSession: selectInDefaultSession,
 		TextIndex:              textIndex,
 	})
@@ -122,10 +123,12 @@ func newJob(versionID uint64, assemblyVersionID *uint64, fileID, jobType string,
 type BundleSpec struct {
 	ChildFileType string
 	ChildJobType  string
-	// Columns is the manifest.csv header; "fileName" names the archive entry.
+	// Columns is the manifest.csv header, in template order; "fileName" names
+	// the archive entry.
 	Columns []string
-	// OptionalColumns may also appear in the header, but need not: a manifest
-	// written before one was added still loads, reading it as empty.
+	// OptionalColumns is the subset of Columns that may be left out of the
+	// header: a manifest written before one was added still loads, reading it
+	// as empty.
 	OptionalColumns []string
 	// UniqueColumn, if set, must not repeat across rows of one bundle.
 	UniqueColumn string
@@ -152,8 +155,8 @@ var Bundles = map[string]BundleSpec{
 	entity.FileTypeJBrowseTrackBundle: {
 		ChildFileType:   entity.FileTypeJBrowseTrack,
 		ChildJobType:    entity.JobTypeJBrowseTrack,
-		Columns:         []string{"fileName", "trackName", "category", "selectInDefaultSession"},
-		OptionalColumns: []string{"textIndex"},
+		Columns:         []string{"fileName", "trackName", "category", "description", "selectInDefaultSession", "textIndex"},
+		OptionalColumns: []string{"textIndex", "description"},
 		UniqueColumn:    "trackName",
 		Validate:        ValidateJBrowseTrackMeta,
 		NewJob:          NewJBrowseTrackJob,

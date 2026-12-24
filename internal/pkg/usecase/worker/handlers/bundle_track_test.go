@@ -166,6 +166,68 @@ func TestBundleHandler_TextIndexColumnIsOptional(t *testing.T) {
 	}
 }
 
+// description is optional in a bundle manifest too, so an older manifest still
+// loads. When the column is present, each row's value reaches its track job.
+func TestBundleHandler_DescriptionColumnIsOptional(t *testing.T) {
+	descriptionsOf := func(t *testing.T, manifest string) map[string]string {
+		t.Helper()
+		h, _, jobs, job, _ := trackBundle(t, manifest, 7)
+		if _, err := h.Handle(context.Background(), job); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, j := range jobs.created {
+			var p jobpayload.JBrowseTrackPayload
+			if err := json.Unmarshal(*j.Payload, &p); err != nil {
+				t.Fatal(err)
+			}
+			got[p.TrackName] = p.Description
+		}
+		return got
+	}
+
+	if got := descriptionsOf(t, trackManifest); len(got) != 2 || got["Pre-blastoderm"] != "" || got["Second"] != "" {
+		t.Errorf("manifest without description: descriptions by track = %v, want both empty", got)
+	}
+
+	withColumn := "fileName,trackName,category,selectInDefaultSession,description\n" +
+		"t1.gff,Pre-blastoderm,RNA-Seq,true,Embryo RNA-Seq reads\n" +
+		"t2.gff.gz,Second,,false,\n"
+	got := descriptionsOf(t, withColumn)
+	if len(got) != 2 || got["Pre-blastoderm"] != "Embryo RNA-Seq reads" || got["Second"] != "" {
+		t.Errorf("manifest with description: descriptions by track = %v", got)
+	}
+}
+
+// The template right before description was added had textIndex but no
+// description column. A bundle built against it must still load, with
+// descriptions empty and textIndex read from its column.
+func TestBundleHandler_PreviousTemplateWithoutDescriptionLoads(t *testing.T) {
+	previous := "fileName,trackName,category,selectInDefaultSession,textIndex\n" +
+		"t1.gff,Pre-blastoderm,RNA-Seq,true,true\n" +
+		"t2.gff.gz,Second,,false,\n"
+	h, _, jobs, job, _ := trackBundle(t, previous, 7)
+	if _, err := h.Handle(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs.created) != 2 {
+		t.Fatalf("created %d jobs, want 2", len(jobs.created))
+	}
+	for _, j := range jobs.created {
+		var p jobpayload.JBrowseTrackPayload
+		if err := json.Unmarshal(*j.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Description != "" {
+			t.Errorf("%s: description = %q, want empty", p.TrackName, p.Description)
+		}
+		wantTextIndex := p.TrackName == "Pre-blastoderm"
+		if p.TextIndex != wantTextIndex {
+			t.Errorf("%s: textIndex = %v, want %v", p.TrackName, p.TextIndex, wantTextIndex)
+		}
+	}
+}
+
 // Bundle extraction can take minutes on a large archive. The worker publishes
 // its file count and phase in the job payload's "progress" object, which the
 // API already returns, so the UI can show that it is still moving.
