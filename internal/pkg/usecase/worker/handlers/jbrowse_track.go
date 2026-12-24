@@ -42,6 +42,7 @@ func (h *JBrowseTrackHandler) Handle(ctx context.Context, job entity.Job) (json.
 		payload.Category,
 		strconv.FormatBool(payload.SelectInDefaultSession),
 		strconv.FormatBool(payload.TextIndex),
+		payload.Description,
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

@@ -13,6 +13,7 @@ type JBrowseTrackPayload struct {
 	TrackName              string `json:"track_name"`
 	FileID                 string `json:"file_id"`
 	Category               string `json:"category,omitempty"`
+	Description            string `json:"description,omitempty"`
 	SelectInDefaultSession bool   `json:"select_in_default_session,omitempty"`
 	TextIndex              bool   `json:"text_index,omitempty"`
 }

@@ -881,14 +881,14 @@ var ErrVersionArchived = errors.New("version is archived; unarchive it first")
 
 var ErrUnknownBundleType = errors.New("unknown bundle file type")
 
-// ManifestColumns returns the manifest.csv header for a bundle file type,
-// optional columns included.
+// ManifestColumns returns the manifest.csv header for a bundle file type, in
+// template order.
 func (uc *UseCase) ManifestColumns(fileType string) ([]string, error) {
 	spec, ok := uploadspec.Bundles[fileType]
 	if _, accepted := allowedFileTypes[fileType]; !ok || !accepted {
 		return nil, ErrUnknownBundleType
 	}
-	return append(slices.Clone(spec.Columns), spec.OptionalColumns...), nil
+	return slices.Clone(spec.Columns), nil
 }
 
 // UploadFileSummary is the API-facing representation of an upload file.
