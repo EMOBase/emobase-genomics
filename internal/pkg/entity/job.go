@@ -31,6 +31,14 @@ const (
 	JobTypeJBrowseTrack       = "JBROWSE.TRACK"
 	JobTypeJBrowseTrackDelete = "JBROWSE.TRACK:DELETE"
 
+	// DELETE jobs of the one-file-per-assembly types (SingleFileTypes).
+	JobTypeGenomicFNADelete = "GENOMIC.FNA:DELETE"
+	JobTypeGenomicGFFDelete = "GENOMIC.GFF:DELETE"
+	JobTypeRNAFNADelete     = "RNA.FNA:DELETE"
+	JobTypeCDSFNADelete     = "CDS.FNA:DELETE"
+	JobTypeProteinFAADelete = "PROTEIN.FAA:DELETE"
+	JobTypeDsRNACSVDelete   = "DSRNA.CSV:DELETE"
+
 	// BUNDLE jobs extract a bundle archive into child upload files and enqueue
 	// one ORTHOLOGY.TSV / JBROWSE.TRACK job per child.
 	JobTypeOrthologyBundle    = "ORTHOLOGY.BUNDLE"
@@ -73,6 +81,12 @@ var JobDescriptions = map[string]string{
 	JobTypeDsRNACSV:                "Parse dsRNA CSV file",
 	JobTypeJBrowseTrack:            "Add JBrowse2 track",
 	JobTypeJBrowseTrackDelete:      "Remove JBrowse2 track",
+	JobTypeGenomicFNADelete:        "Delete genomic FASTA file",
+	JobTypeGenomicGFFDelete:        "Delete genomic GFF file",
+	JobTypeRNAFNADelete:            "Delete RNA FASTA file",
+	JobTypeCDSFNADelete:            "Delete CDS FASTA file",
+	JobTypeProteinFAADelete:        "Delete protein FASTA file",
+	JobTypeDsRNACSVDelete:          "Delete dsRNA CSV file",
 	JobTypeOrthologyBundle:         "Extract orthology bundle",
 	JobTypeJBrowseTrackBundle:      "Extract JBrowse2 track bundle",
 	JobTypeGenomicFNASetupBlast:    "Setup genome BLAST database",

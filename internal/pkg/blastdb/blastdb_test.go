@@ -44,3 +44,21 @@ func TestRemove_OnlyThatAssemblyOrVersion(t *testing.T) {
 		t.Errorf("after removing version 1: %v, want %v", left(), want)
 	}
 }
+
+// Deleting one file removes its own database only: the assembly's other
+// databases, and another assembly's of the same type, are still served.
+func TestRemoveDatabase_OnlyThatDatabase(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"v1a7-rna.nsq", "v1a7-rna.nin", "v1a7-genome.nsq", "v1a70-rna.nsq"} {
+		if err := os.WriteFile(filepath.Join(dir, n), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := RemoveDatabase(dir, "v1a7", "rna"); err != nil || n != 2 {
+		t.Fatalf("RemoveDatabase(v1a7, rna) = %d, %v; want 2 files", n, err)
+	}
+	left, _ := filepath.Glob(filepath.Join(dir, "*"))
+	if len(left) != 2 || filepath.Base(left[0]) != "v1a7-genome.nsq" || filepath.Base(left[1]) != "v1a70-rna.nsq" {
+		t.Errorf("left %v, want v1a7-genome.nsq and v1a70-rna.nsq", left)
+	}
+}

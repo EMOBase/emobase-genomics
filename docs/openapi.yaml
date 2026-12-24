@@ -202,6 +202,12 @@ components:
         - DSRNA.CSV
         - JBROWSE.TRACK
         - JBROWSE.TRACK:DELETE
+        - GENOMIC.FNA:DELETE
+        - GENOMIC.GFF:DELETE
+        - RNA.FNA:DELETE
+        - CDS.FNA:DELETE
+        - PROTEIN.FAA:DELETE
+        - DSRNA.CSV:DELETE
         - ORTHOLOGY.BUNDLE
         - JBROWSE.TRACK.BUNDLE
         - BLAST:RESTART
@@ -225,6 +231,11 @@ components:
         - `DSRNA.CSV` — parse dsRNA CSV and index silencing sequences.
         - `JBROWSE.TRACK` — register an uploaded track file in JBrowse2 (`jbrowse add-track`).
         - `JBROWSE.TRACK:DELETE` — remove a JBrowse2 track (its config entry, its default-session entry and the data files copied into JBrowse2) and soft-delete the upload record.
+        - `GENOMIC.FNA:DELETE` — remove the genome's BLAST database and JBrowse2 assembly, then the file.
+        - `GENOMIC.GFF:DELETE` — remove the genomic locations and synonyms read from the GFF and its JBrowse2 annotation track, then the file.
+        - `RNA.FNA:DELETE`, `PROTEIN.FAA:DELETE` — remove the file's sequences and BLAST database, then the file.
+        - `CDS.FNA:DELETE` — remove the file's sequences, then the file.
+        - `DSRNA.CSV:DELETE` — remove the file's silencing sequences, then the file.
         - `ORTHOLOGY.BUNDLE` — validate and extract an `orthology.bundle` archive into independent `orthology.tsv` upload files, enqueueing one `ORTHOLOGY.TSV` job per file. Fails without creating anything if the archive or manifest is invalid, listing every problem. On success, `resultMetadata` is `{"fileIds": [...], "jobIds": [...]}`.
         - `BLAST:RESTART` — restart the BLAST server, so it stops serving the databases of an assembly deleted from the default version. Version-scoped, with no assembly or file.
         - `JBROWSE.TRACK.BUNDLE` — validate and extract a `jbrowse.track.bundle` archive into independent `jbrowse.track` upload files of one assembly, enqueueing one `JBROWSE.TRACK` job per file. Same all-or-nothing rules as `ORTHOLOGY.BUNDLE`.
@@ -3261,12 +3272,25 @@ paths:
     delete:
       summary: Delete an upload file
       description: |
-        Enqueues an async delete job for the uploaded file. Only files of type `orthology.tsv`
-        and `jbrowse.track` may be deleted. The appropriate job type is selected automatically:
+        Enqueues an async delete job for the uploaded file. Every file type except the bundles
+        may be deleted. The appropriate job type is selected automatically:
         - `orthology.tsv` → enqueues `ORTHOLOGY.TSV:DELETE`
         - `jbrowse.track` → enqueues `JBROWSE.TRACK:DELETE` (removes the track's JBrowse2 config entry, its default-session entry and the data files copied into JBrowse2, then soft-deletes the record and removes the file from disk)
+        - `species.synonym` → enqueues `SPECIES.SYNONYM:DELETE`
+        - `genomic.fna`, `genomic.gff`, `rna.fna`, `cds.fna`, `protein.faa`, `dsrna.csv` → enqueues
+          `GENOMIC.FNA:DELETE`, `GENOMIC.GFF:DELETE`, etc. (removes everything built from the file:
+          its search data, BLAST database and JBrowse2 data)
 
-        The deletion is processed asynchronously by the worker.
+        The deletion is processed asynchronously by the worker. Until its job is done, a new upload
+        of the same type to the same assembly is refused with 409; so are `genomic.gff`,
+        `jbrowse.track` and `jbrowse.track.bundle` uploads while the `genomic.fna` is being deleted.
+
+        Deleting is not required before uploading a new file of these types: an upload still
+        replaces the current one. A BLAST database is removed at once, also from the default
+        version, and is only built again when the version is released with a new file.
+
+        A `genomic.fna` cannot be deleted while its assembly has a `genomic.gff` or
+        `jbrowse.track` file, since those are displayed on it.
       operationId: deleteUploadFile
       tags: [Uploads]
       parameters:
@@ -3312,7 +3336,11 @@ paths:
                     error: upload file not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
         '409':
-          description: A delete job for this file is already pending or running, or the file's version is archived.
+          description: |
+            A delete job for this file is already pending or running, or the file's version is
+            archived. For a one-file-per-assembly type also: another job works on the assembly's
+            files of that type, a newer file has replaced this one, or it is a `genomic.fna` whose
+            assembly still has a `genomic.gff` or `jbrowse.track` file.
           content:
             application/json:
               schema:
@@ -3322,12 +3350,24 @@ paths:
                   value:
                     error: a delete job for this file is already pending or running
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+                fileBusy:
+                  value:
+                    error: "a job is still pending or running on a file of this assembly: rna.fna"
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+                notCurrent:
+                  value:
+                    error: only the assembly's current file of this type can be deleted
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+                genomeHasTracks:
+                  value:
+                    error: this assembly still has a genomic.gff or jbrowse.track file; delete those first, or upload a new genomic.fna to replace this one
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
                 versionArchived:
                   value:
                     error: version is archived; unarchive it first
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
         '422':
-          description: File type cannot be deleted (only `orthology.tsv` and `jbrowse.track` files are deletable).
+          description: File type cannot be deleted (`orthology.bundle` and `jbrowse.track.bundle`).
           content:
             application/json:
               schema:

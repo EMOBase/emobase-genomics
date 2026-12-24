@@ -48,6 +48,10 @@ func (f *fakeUploadJobs) Create(_ context.Context, j *entity.Job) error {
 	return nil
 }
 
+func (*fakeUploadJobs) HasActiveJobOfTypeForAssemblyVersion(context.Context, uint64, string) (bool, error) {
+	return false, nil
+}
+
 func newTestUseCase() (*UseCase, *fakeUploadJobs) {
 	jobs := &fakeUploadJobs{}
 	return &UseCase{

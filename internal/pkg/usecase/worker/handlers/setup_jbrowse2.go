@@ -167,6 +167,16 @@ func tryEnqueueGFFSetupJBrowse2(ctx context.Context, jobRepo IJobRepository, ver
 		return nil
 	}
 
+	// A GFF being deleted keeps its record until its delete job is done.
+	// Setting its track up now would add it back after that job removed it.
+	deleting, err := jobRepo.HasActiveJobOfTypeForFile(ctx, *latest.FileID, entity.JobTypeGenomicGFFDelete)
+	if err != nil {
+		return fmt.Errorf("failed to check for a %s job: %w", entity.JobTypeGenomicGFFDelete, err)
+	}
+	if deleting {
+		return nil
+	}
+
 	exists, err := jobRepo.HasNonFailedJobOfTypeForFile(ctx, *latest.FileID, entity.JobTypeGenomicGFFSetupJBrowse2)
 	if err != nil {
 		return fmt.Errorf("failed to check existing %s job: %w", entity.JobTypeGenomicGFFSetupJBrowse2, err)

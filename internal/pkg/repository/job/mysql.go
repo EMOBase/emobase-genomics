@@ -402,8 +402,9 @@ func (r *MySQLRepository) FindDoneByVersionAndTypes(ctx context.Context, version
 }
 
 // FindDoneByAssemblyVersionAndTypes returns DONE jobs matching any of the
-// given types for the specified Assembly Version. Used to check prerequisite
-// job completion scoped to one species, not the whole Database Version.
+// given types for the specified Assembly Version, except jobs of deleted files.
+// Used to check prerequisite job completion scoped to one species, not the
+// whole Database Version.
 func (r *MySQLRepository) FindDoneByAssemblyVersionAndTypes(ctx context.Context, assemblyVersionID uint64, jobTypes []string) ([]entity.Job, error) {
 	if len(jobTypes) == 0 {
 		return nil, nil
@@ -421,8 +422,10 @@ func (r *MySQLRepository) FindDoneByAssemblyVersionAndTypes(ctx context.Context,
 	}
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, version_id, file_id, type, payload FROM jobs
-		 WHERE assembly_version_id = ? AND status = ? AND type IN (`+string(placeholders)+`)`,
+		`SELECT j.id, j.version_id, j.file_id, j.type, j.payload
+		 FROM jobs j JOIN upload_files f ON f.id = j.file_id
+		 WHERE j.assembly_version_id = ? AND j.status = ? AND f.deleted_at IS NULL
+		   AND j.type IN (`+string(placeholders)+`)`,
 		args...,
 	)
 	if err != nil {
