@@ -41,21 +41,30 @@ type defaultVersion struct{ id uint64 }
 
 func (d defaultVersion) GetDefaultVersionID(context.Context) (*uint64, error) { return &d.id, nil }
 
-// Deleting an assembly removes its BLAST databases. The blast container's
-// version_filter.rb drops databases whose files are gone, so they disappear
-// from the picker without a restart. For the default version we still enqueue a
-// BLAST:RESTART job as a belt-and-braces measure (only a worker can restart the
-// container). For another version, or an assembly that has no databases, no
-// restart is needed and one would only cut off other users' running searches.
-func TestDeleteAssemblyVersion_RemovesBlastDatabasesAndRestartsWhenServed(t *testing.T) {
+type recordingBlastClient struct {
+	unpublished [][]string
+	fail        bool
+}
+
+func (c *recordingBlastClient) Unpublish(_ context.Context, names ...string) error {
+	c.unpublished = append(c.unpublished, names)
+	return nil
+}
+
+// Deleting an assembly removes its BLAST databases and asks the BLAST container
+// to drop those entries from its in-memory collection, best-effort. No BLAST
+// job is enqueued; version_filter.rb's present? check already hides deleted
+// files if the HTTP cleanup fails.
+func TestDeleteAssemblyVersion_RemovesBlastDatabases(t *testing.T) {
 	for name, tc := range map[string]struct {
-		defaultID   uint64
-		files       []string
-		wantRestart bool
+		files      []string
+		wantUnpubl [][]string
 	}{
-		"default version": {defaultID: 1, files: []string{"v1a1-genome.nsq", "v1a1-protein.psq"}, wantRestart: true},
-		"other version":   {defaultID: 9, files: []string{"v1a1-genome.nsq"}},
-		"no databases":    {defaultID: 1},
+		"with databases": {
+			files:      []string{"v1a1-genome.nsq", "v1a1-protein.psq"},
+			wantUnpubl: [][]string{{"v1a1-genome", "v1a1-protein", "v1a1-rna"}},
+		},
+		"no databases": {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			blastDir := t.TempDir()
@@ -66,7 +75,8 @@ func TestDeleteAssemblyVersion_RemovesBlastDatabasesAndRestartsWhenServed(t *tes
 			}
 			assemblies := &memAssemblies{rows: []*entity.AssemblyVersion{{ID: 1, VersionID: 1, SpeciesCode: "Tcas"}}}
 			jobs := &deleteJobs{}
-			uc := New(fakeVersions{}, assemblies, jobs, deleteUploads{}, deleteES{}, defaultVersion{tc.defaultID}, t.TempDir(), blastDir)
+			client := &recordingBlastClient{}
+			uc := New(fakeVersions{}, assemblies, jobs, deleteUploads{}, deleteES{}, defaultVersion{1}, t.TempDir(), blastDir, client)
 
 			if err := uc.DeleteAssemblyVersion(context.Background(), "v1", 1); err != nil {
 				t.Fatal(err)
@@ -80,13 +90,16 @@ func TestDeleteAssemblyVersion_RemovesBlastDatabasesAndRestartsWhenServed(t *tes
 			if !slices.Equal(left, []string{"v1a2-genome.nsq"}) {
 				t.Errorf("BLAST files left %v, want only the other assembly's [v1a2-genome.nsq]", left)
 			}
-
-			switch {
-			case !tc.wantRestart && len(jobs.created) != 0:
-				t.Errorf("enqueued %+v, want no BLAST restart", jobs.created)
-			case tc.wantRestart && (len(jobs.created) != 1 || jobs.created[0].Type != entity.JobTypeBlastRestart ||
-				jobs.created[0].VersionID != 1 || jobs.created[0].AssemblyVersionID != nil || jobs.created[0].FileID != nil):
-				t.Errorf("enqueued %+v, want one BLAST:RESTART for version 1, with no assembly or file", jobs.created)
+			if len(jobs.created) != 0 {
+				t.Errorf("enqueued %+v, want no BLAST job", jobs.created)
+			}
+			if len(client.unpublished) != len(tc.wantUnpubl) {
+				t.Fatalf("unpublished = %v, want %v", client.unpublished, tc.wantUnpubl)
+			}
+			for i := range tc.wantUnpubl {
+				if !slices.Equal(client.unpublished[i], tc.wantUnpubl[i]) {
+					t.Errorf("unpublished[%d] = %v, want %v", i, client.unpublished[i], tc.wantUnpubl[i])
+				}
 			}
 		})
 	}

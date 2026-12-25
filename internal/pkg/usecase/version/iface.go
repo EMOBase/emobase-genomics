@@ -55,3 +55,9 @@ type IAssemblyVersionRepository interface {
 type IVersionESRepository interface {
 	DeleteIndexesByVersion(ctx context.Context, versionName string, versionID uint64) error
 }
+
+// IBlastDatabaseClient removes deleted databases' entries from SequenceServer's
+// in-memory database list.
+type IBlastDatabaseClient interface {
+	Unpublish(ctx context.Context, names ...string) error
+}

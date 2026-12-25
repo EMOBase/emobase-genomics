@@ -56,11 +56,9 @@ both `null` when unset.
 | `status` from the whole Version's jobs | `status` rolled up across every assembly + orthology: `PROCESSING` > `ERROR` > `READY` > `DRAFT`. No file is required, so `MISSING_REQUIRED_FILE` now only means zero assemblies |
 
 ### `POST /versions/{name}/release` — same request, per-assembly behavior
-- Still no body. Now builds BLAST DBs **for every assembly**; all species are BLASTable at once once the Version is released. Every released Version keeps its DBs, so older versions stay BLASTable too (the blast server filters by the version selected in the site).
-- `jobs` in the response are one set per assembly; job payloads carry `assembly_id` / `assembly_name`.
-- `genomic.fna` is no longer required: an assembly may be released with any subset of files, or none. A missing `genomic.fna` / `protein.faa` / `rna.fna` enqueues a `GENOMIC.FNA:REMOVE_BLAST` / `PROTEIN.FAA:REMOVE_BLAST` / `RNA.FNA:REMOVE_BLAST` job for that assembly.
-- New `422`: no assemblies (`required file not uploaded: no Assembly Versions exist for this Database Version`).
-- The "jobs not complete" `422` now names the species code, e.g. `file jobs not complete: rna.fna (species Hsap)`. It is checked per assembly and for the shared orthology file.
+- Still no body. Validates that the current files' jobs are all DONE, then only sets this Version as the app's default and writes `.default-version`; it no longer enqueues BLAST/JBrowse2 jobs or deletes previous versions' databases. All BLAST DB builds/publishes happen per uploaded file.
+- Preconditions remain: at least one Assembly Version; all jobs of every assembly's current completed files and of the shared orthology files must be `DONE` (`422` otherwise).
+- The response's `jobs` list is always empty.
 
 ## Same shape, changed behavior
 
@@ -68,8 +66,8 @@ both `null` when unset.
 |---|---|
 | `POST /versions` | `name` must be 1-64 characters of letters (any case), digits, spaces, `.`, `_` or `-`, starting with a letter or digit and not ending with a space; otherwise `400` with that rule as the message. A name that matches an existing version's ignoring letter case and counting spaces as `_` (`tcas_5.2` when `Tcas 5.2` exists) is `400 version already exists: …`, naming that version. Before, any name was accepted, including `.` or `..` (unsafe as the version's upload folder) and names that shared another version's Elasticsearch indexes. Existing versions are unaffected. |
 | `GET /versions`, `GET /public/versions` | `status` (and the `?status=` filter) uses the rolled-up status above. |
-| Every `status` (version, assembly) | Counts only the jobs that still describe the version, so a failure can be cleared: the latest attempt per file and job type, the latest file-less job per type (e.g. `REMOVE_BLAST`), no jobs of deleted files, and only the latest `orthology.bundle`. Before, any failed job ever (of a deleted `orthology.tsv`, a failed bundle, an old `REMOVE_BLAST`) kept `ERROR` for good. |
-| `DELETE /versions/{name}/assemblies/{id}` | Also removes the assembly's BLAST databases; for the default version, enqueues a new `BLAST:RESTART` job (version-scoped, no assembly or file) so a worker restarts the BLAST server. |
+| Every `status` (version, assembly) | Counts only the jobs that still describe the version, so a failure can be cleared: the latest attempt per file and job type, any file-less job only if latest of its type, no jobs of deleted files, and only the latest `orthology.bundle`. Before, any failed job ever (of a deleted `orthology.tsv`, a failed bundle, an old file-less job) kept `ERROR` for good. |
+| `DELETE /versions/{name}/assemblies/{id}` | Also removes the assembly's BLAST databases and unpublishes their entries from the BLAST container's in-memory list (best-effort); no BLAST job is enqueued. |
 | `DELETE /versions/{name}` | Also removes its assemblies' BLAST databases. |
 | `DELETE /upload-files/{id}` (`jbrowse.track`) | Also removes the track's copied data files from JBrowse2 (before: they stayed publicly served under `/jbrowse2/`) and its default-session entry. |
 | `GET /versions`, `GET /versions/{name}/detail` | No longer need a token (were admin-only). Responses are unchanged, so they include `createdBy`/`updatedBy`, file paths and job errors. |

@@ -51,9 +51,9 @@ func New(repo IJobRepository, versionRepo IVersionRepository) *UseCase {
 }
 
 // ListJobsByVersion returns the version's jobs, only those of jobTypes when it
-// is non-empty. The type parameter may be repeated, e.g. for a release's six
-// BLAST job types. An unknown type is ErrInvalidJobType rather than an empty
-// list, so a misspelled filter is not mistaken for "no such jobs".
+// is non-empty. The type parameter may be repeated, e.g. for the BLAST job
+// types. An unknown type is ErrInvalidJobType rather than an empty list, so a
+// misspelled filter is not mistaken for "no such jobs".
 func (uc *UseCase) ListJobsByVersion(ctx context.Context, versionName string, jobTypes []string) ([]JobSummary, error) {
 	wanted := make(map[string]bool, len(jobTypes))
 	for _, t := range jobTypes {

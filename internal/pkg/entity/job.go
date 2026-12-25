@@ -37,22 +37,14 @@ const (
 	JobTypeJBrowseTrackBundle = "JBROWSE.TRACK.BUNDLE"
 
 	// SETUP_BLAST jobs run makeblastdb to build a SequenceServer-compatible
-	// BLAST database from the processed file.
+	// BLAST database from the uploaded file.
 	JobTypeGenomicFNASetupBlast = "GENOMIC.FNA:SETUP_BLAST"
 	JobTypeProteinFAASetupBlast = "PROTEIN.FAA:SETUP_BLAST"
 	JobTypeRNAFNASetupBlast     = "RNA.FNA:SETUP_BLAST"
 
-	// REMOVE_BLAST jobs delete a stale BLAST database when a released version
-	// has no file of the corresponding (optional) type, so the blast server
-	// never keeps serving data from an older, superseded version.
-	JobTypeGenomicFNARemoveBlast = "GENOMIC.FNA:REMOVE_BLAST"
-	JobTypeProteinFAARemoveBlast = "PROTEIN.FAA:REMOVE_BLAST"
-	JobTypeRNAFNARemoveBlast     = "RNA.FNA:REMOVE_BLAST"
-
-	// BLAST:RESTART restarts the BLAST server so it stops serving databases
-	// removed outside a release: an assembly deleted from the default version.
-	// The API cannot restart it (only workers mount the Docker socket).
-	JobTypeBlastRestart = "BLAST:RESTART"
+	// BLAST:PUBLISH tells the BLAST container to load (or replace) one built
+	// database in SequenceServer's in-memory database list.
+	JobTypeBlastPublish = "BLAST:PUBLISH"
 
 	// SETUP_JBROWSE2 jobs build JBrowse2 genome browser tracks.
 	// FNA job runs first (add-assembly). GFF job runs after FNA:SETUP_JBROWSE2 is done.
@@ -78,10 +70,7 @@ var JobDescriptions = map[string]string{
 	JobTypeGenomicFNASetupBlast:    "Setup genome BLAST database",
 	JobTypeProteinFAASetupBlast:    "Setup protein BLAST database",
 	JobTypeRNAFNASetupBlast:        "Setup RNA BLAST database",
-	JobTypeGenomicFNARemoveBlast:   "Remove stale genome BLAST database",
-	JobTypeProteinFAARemoveBlast:   "Remove stale protein BLAST database",
-	JobTypeRNAFNARemoveBlast:       "Remove stale RNA BLAST database",
-	JobTypeBlastRestart:            "Restart BLAST server",
+	JobTypeBlastPublish:            "Publish BLAST database",
 	JobTypeGenomicFNASetupJBrowse2: "Setup JBrowse2 assembly",
 	JobTypeGenomicGFFSetupJBrowse2: "Setup JBrowse2 annotation track",
 }

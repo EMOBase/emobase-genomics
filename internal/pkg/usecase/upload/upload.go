@@ -197,9 +197,9 @@ func (uc *UseCase) handlePreUploadCreate(hook tusd.HookEvent) (tusd.HTTPResponse
 	}
 
 	// 8. Reject if a job is still pending or running on one of this assembly's
-	// files of this type, whatever the job's type (a genomic.fna upload's only
-	// job is GENOMIC.FNA:SETUP_JBROWSE2, and a release's BLAST setup reads the
-	// current file). Types in concurrentFileTypes are exempt (see its doc comment).
+	// files of this type, whatever the job's type (a genomic.fna upload's jobs
+	// are GENOMIC.FNA:SETUP_JBROWSE2 and GENOMIC.FNA:SETUP_BLAST). Types in
+	// concurrentFileTypes are exempt (see its doc comment).
 	if _, concurrent := concurrentFileTypes[fileType]; !concurrent {
 		hasActive, err := uc.jobRepo.HasActiveJobForFileTypeInAssemblyVersion(hook.Context, assemblyVersion.ID, fileType)
 		if err != nil {
@@ -444,7 +444,7 @@ func (uc *UseCase) discardUnstoredUpload(ctx context.Context, uploadID string) (
 // removeReplacedFiles removes the files that a completed upload of a
 // single-file type replaces: every other completed file of that type in its
 // assembly, whatever its name. Only the latest completed file of such a type
-// is ever read (release, detail, the GFF to JBrowse2 chain), and stored names
+// is ever read (detail, the GFF to JBrowse2 chain), and stored names
 // are tagged with the upload ID, so older files would otherwise pile up on
 // disk. A removed file is soft-deleted too, so listings and version sizes stop
 // counting it. A file with a pending or running job is kept until the next
@@ -549,13 +549,18 @@ func (uc *UseCase) enqueueProcessJob(ctx context.Context, uploadID string, meta 
 
 	fileType := meta["fileType"]
 
-	// genomic.fna has no parsing step; enqueue only the JBrowse2 assembly setup.
+	// genomic.fna has no parsing step; enqueue the JBrowse2 assembly setup and
+	// its BLAST database build.
 	if fileType == entity.FileTypeGenomicFNA {
 		job, err := uc.enqueueFNASetupJBrowse2Job(ctx, versionID, assemblyVersionID, uploadID, meta["version"], displayLabel, filePath)
 		if err != nil {
 			return nil, err
 		}
-		return []entity.Job{job}, nil
+		blastJob, err := uc.enqueueSetupBlastJob(ctx, versionID, assemblyVersionID, uploadID, displayLabel, filePath, entity.JobTypeGenomicFNASetupBlast)
+		if err != nil {
+			return nil, err
+		}
+		return []entity.Job{job, *blastJob}, nil
 	}
 
 	// species_synonym: parse a species-specific FB synonym file.
@@ -707,7 +712,66 @@ func (uc *UseCase) enqueueProcessJob(ctx context.Context, uploadID string, meta 
 		}
 	}
 
+	if blastJobType, ok := setupBlastJobTypes[fileType]; ok {
+		blastJob, err := uc.enqueueSetupBlastJob(ctx, versionID, assemblyVersionID, uploadID, displayLabel, filePath, blastJobType)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, *blastJob)
+	}
+
 	return jobs, nil
+}
+
+// setupBlastJobTypes maps each upload type that has a BLAST database to the
+// job type that builds it. The job is enqueued as soon as the upload finishes,
+// independently of the release status of the version.
+var setupBlastJobTypes = map[string]string{
+	entity.FileTypeGenomicFNA: entity.JobTypeGenomicFNASetupBlast,
+	entity.FileTypeProteinFAA: entity.JobTypeProteinFAASetupBlast,
+	entity.FileTypeRNAFNA:     entity.JobTypeRNAFNASetupBlast,
+}
+
+func (uc *UseCase) enqueueSetupBlastJob(ctx context.Context, versionID uint64, assemblyVersionID *uint64, uploadID, displayLabel, filePath, jobType string) (*entity.Job, error) {
+	if assemblyVersionID == nil {
+		return nil, fmt.Errorf("cannot enqueue %s without an assembly", jobType)
+	}
+
+	rawPayload, err := json.Marshal(jobpayload.SetupBlastPayload{
+		FilePath:          filePath,
+		VersionID:         versionID,
+		AssemblyVersionID: *assemblyVersionID,
+		DisplayLabel:      displayLabel,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal %s payload: %w", jobType, err)
+	}
+
+	p := json.RawMessage(rawPayload)
+	now := time.Now().UTC()
+	job := &entity.Job{
+		VersionID:         versionID,
+		AssemblyVersionID: assemblyVersionID,
+		FileID:            &uploadID,
+		Type:              jobType,
+		Description:       entity.JobDescriptions[jobType],
+		Payload:           &p,
+		Status:            entity.JobStatusPending,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+
+	if err := uc.jobRepo.Create(ctx, job); err != nil {
+		return nil, fmt.Errorf("failed to create %s job: %w", jobType, err)
+	}
+
+	log.Ctx(ctx).Info().
+		Str("uploadID", uploadID).
+		Str("jobType", jobType).
+		Uint64("jobID", job.ID).
+		Msg("BLAST setup job enqueued")
+
+	return job, nil
 }
 
 func (uc *UseCase) enqueueSpeciesSynonymJob(ctx context.Context, versionID uint64, assemblyVersionID *uint64, uploadID, filePath, species, geneIDKey string, trimPrefixChars, trimSuffixChars int, oldGeneIDKeys []string) (entity.Job, error) {

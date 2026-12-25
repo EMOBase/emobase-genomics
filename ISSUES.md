@@ -7,24 +7,6 @@ keeps the record.
 Each issue says how it was confirmed: **Confirmed** means read in the code (and tested where
 noted); **Likely** means it depends on runtime behavior nobody has checked yet.
 
-## High
-
-### H2. One failed BLAST job stops the version from ever becoming the default
-
-- **Where:** `internal/pkg/usecase/worker/handlers/blast_shared.go:40`,
-  `internal/pkg/usecase/version/version.go:715`.
-- **Problem:** promotion waits until no BLAST job of the version is unfinished, and a FAILED
-  job from an earlier attempt counts as unfinished. Nothing retries or clears failed jobs.
-  Re-releasing is refused ("file jobs not complete"), because the failed `SETUP_BLAST` sits on
-  the latest file. Uploading a new file gets past that check, but promotion still sees the old
-  failure. A failed `REMOVE_BLAST` has no file to re-upload at all.
-- **Impact:** the only way out is a new version.
-- **Fix idea:** `POST /jobs/{id}/retry` (admin, FAILED → PENDING); when a retried BLAST job
-  finishes, it runs the promotion again. Or make both checks look only at the latest attempt
-  per assembly and job type, like the status rule.
-- **Status:** Confirmed (code). Workaround:
-  `UPDATE jobs SET status='PENDING', started_at=NULL WHERE id=…`.
-
 ## Medium
 
 ### M1. Slow jobs run twice
@@ -75,17 +57,6 @@ noted); **Likely** means it depends on runtime behavior nobody has checked yet.
 - **Fix idea:** enqueue track jobs only once the assembly's FNA setup is DONE, as
   `tryEnqueueGFFSetupJBrowse2` does for the GFF.
 - **Status:** Confirmed (code and CLI test).
-
-### M5. A failed BLAST restart is invisible
-
-- **Where:** `internal/pkg/usecase/assemblyversion/assemblyversion.go:428`
-  (`removeBlastDatabases`).
-- **Problem:** the `BLAST:RESTART` job has no file, so it counts toward no status. If it fails,
-  BLAST keeps serving the deleted assembly until its next restart, and only `GET /jobs` shows
-  the failure.
-- **Fix idea:** the retry endpoint from H2, or count version jobs that have no file in the
-  shared status.
-- **Status:** Confirmed (code).
 
 ## Low
 
@@ -231,12 +202,12 @@ Everything else from the multi-species changes was verified against the local Co
 on 2026-11-01 (MySQL 8.0.46, Elasticsearch 8.17.4, JBrowse CLI 4.3.0): the status, 409,
 replaced-file and version-name queries; the sequence and synonym cleanup on new and
 existing index mappings; the version, assembly and stale index deletes; and, end to end,
-single-file re-uploads (`rna.fna`, `genomic.gff`), track deletion, a BLAST restart job, and
-deleting a version next to a same-prefix one. Not run live:
+single-file re-uploads (`rna.fna`, `genomic.gff`), track deletion, and deleting a version
+next to a same-prefix one. Not run live:
 
-- **Deleting an assembly of the default version enqueues `BLAST:RESTART`.** Covered by unit
-  tests, and the restart job itself ran live; exercising it end to end means releasing a
-  version, which replaces the local default version and removes its BLAST databases.
+- **BLAST publish/unpublish end to end through portal-deploy.** The `databases.rb`
+  registry endpoint was tested in an isolated SequenceServer container; uploading a
+  file through the full portal stack has not been exercised yet.
 
 ## Accepted decisions
 
