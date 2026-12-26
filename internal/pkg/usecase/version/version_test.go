@@ -74,13 +74,28 @@ func (s *recordingSettings) GetDefaultVersionID(context.Context) (*uint64, error
 	return s.defaultID, nil
 }
 
+type recordingPromoter struct {
+	promoted []string
+	fail     bool
+}
+
+func (p *recordingPromoter) SetDefaultView(_ context.Context, assemblyID string) error {
+	p.promoted = append(p.promoted, assemblyID)
+	if p.fail {
+		return errors.New("view promotion failed")
+	}
+	return nil
+}
+
 // Release switches the default version after the current files' jobs are all
-// DONE, and enqueues no jobs itself.
+// DONE, enqueues no jobs itself, and promotes its assemblies' JBrowse2 views.
 func TestReleaseVersion_SetsDefaultOnly(t *testing.T) {
 	jobs := &fakeJobs{}
 	settings := &recordingSettings{}
+	promoter := &recordingPromoter{}
 	blastDir := t.TempDir()
 	uc := New(fakeVersions{}, settings, jobs, fakeUploads{files: []entity.UploadFile{{ID: "g", FileType: entity.FileTypeGenomicFNA}}}, fakeAssemblies{}, nil, t.TempDir(), blastDir)
+	uc.viewPromoter = promoter
 
 	result, err := uc.ReleaseVersion(context.Background(), "v1")
 	if err != nil {
@@ -91,6 +106,9 @@ func TestReleaseVersion_SetsDefaultOnly(t *testing.T) {
 	}
 	if !slices.Equal(settings.sets, []uint64{1}) {
 		t.Errorf("SetDefaultVersion called with %v, want [1]", settings.sets)
+	}
+	if !slices.Equal(promoter.promoted, []string{"v1a7"}) {
+		t.Errorf("promoted views = %v, want [v1a7]", promoter.promoted)
 	}
 	if len(jobs.created) != 0 {
 		t.Errorf("release enqueued jobs %v, want none", jobs.created)
@@ -105,6 +123,20 @@ func TestReleaseVersion_SetsDefaultOnly(t *testing.T) {
 	}
 	if string(marker) != "1\n" {
 		t.Errorf("default version marker = %q, want %q", marker, "1\n")
+	}
+}
+
+func TestReleaseVersion_ViewPromotionFailureDoesNotFailRelease(t *testing.T) {
+	settings := &recordingSettings{}
+	promoter := &recordingPromoter{fail: true}
+	uc := New(fakeVersions{}, settings, &fakeJobs{}, fakeUploads{}, fakeAssemblies{}, nil, t.TempDir(), t.TempDir())
+	uc.viewPromoter = promoter
+
+	if _, err := uc.ReleaseVersion(context.Background(), "v1"); err != nil {
+		t.Fatalf("release failed on view promotion error: %v", err)
+	}
+	if !slices.Equal(settings.sets, []uint64{1}) {
+		t.Errorf("SetDefaultVersion called with %v, want [1]", settings.sets)
 	}
 }
 

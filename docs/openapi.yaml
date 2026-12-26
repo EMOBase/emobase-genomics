@@ -1873,6 +1873,8 @@ paths:
         - This Database Version must have at least one Assembly Version.
         - All jobs generated from the latest completed file of every uploaded type, for
           every assembly and for the shared `orthology.tsv` (if any), must be in `DONE` state.
+
+        Also promotes every assembly's JBrowse2 view in the default session (best-effort).
       parameters:
         - name: name
           in: path

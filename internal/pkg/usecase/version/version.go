@@ -18,6 +18,7 @@ import (
 	"github.com/EMOBase/emobase-genomics/internal/pkg/blastdb"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/indexname"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/jbrowse2"
 	"github.com/rs/zerolog/log"
 )
 
@@ -193,6 +194,7 @@ type UseCase struct {
 	assemblyVersionRepo IAssemblyVersionRepository
 	esRepo              IVersionESRepository
 	blastClient         IBlastDatabaseClient
+	viewPromoter        jbrowse2.ViewPromoter
 	uploadDir           string
 	blastDBPath         string
 }
@@ -205,6 +207,7 @@ func New(versionRepo IVersionRepository, appSettingsRepo IAppSettingsRepository,
 		uploadFileRepo:      uploadFileRepo,
 		assemblyVersionRepo: assemblyVersionRepo,
 		esRepo:              esRepo,
+		viewPromoter:        jbrowse2.DefaultViewPromoter{},
 		uploadDir:           uploadDir,
 		blastDBPath:         blastDBPath,
 	}
@@ -663,8 +666,9 @@ type ReleaseResult struct {
 // ReleaseVersion sets the version as the default after checking that its
 // current files are ready: every assembly's current completed files and the
 // Database Version's shared files must have all their jobs DONE. It enqueues
-// no jobs and performs no side effects beyond setting app_settings and writing
-// .default-version; BLAST databases are built and published per upload.
+// no jobs; it sets app_settings and writes .default-version, then best-effort
+// promotes the version's assemblies in JBrowse2. BLAST databases are built and
+// published per upload.
 func (uc *UseCase) ReleaseVersion(ctx context.Context, name string) (*ReleaseResult, error) {
 	v, err := uc.versionRepo.FindByName(ctx, name)
 	if err != nil {
@@ -725,6 +729,17 @@ func (uc *UseCase) ReleaseVersion(ctx context.Context, name string) (*ReleaseRes
 		return nil, err
 	}
 	writeDefaultVersionMarker(ctx, uc.blastDBPath, v.ID)
+
+	if uc.viewPromoter != nil {
+		for _, asm := range assemblies {
+			if err := uc.viewPromoter.SetDefaultView(ctx, asm.AssemblyID()); err != nil {
+				log.Ctx(ctx).Warn().Err(err).
+					Str("version", v.Name).
+					Str("assemblyID", asm.AssemblyID()).
+					Msg("failed to promote JBrowse2 default view")
+			}
+		}
+	}
 
 	return &ReleaseResult{Version: *v, Jobs: []JobSummary{}}, nil
 }

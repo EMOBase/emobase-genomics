@@ -10,6 +10,8 @@ import (
 	configs "github.com/EMOBase/emobase-genomics/internal/pkg/config"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/database"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/jbrowse2"
+	repoappsettings "github.com/EMOBase/emobase-genomics/internal/pkg/repository/appsettings"
 	repoassemblyversion "github.com/EMOBase/emobase-genomics/internal/pkg/repository/assemblyversion"
 	repodsrna "github.com/EMOBase/emobase-genomics/internal/pkg/repository/dsrna"
 	repogenomic "github.com/EMOBase/emobase-genomics/internal/pkg/repository/genomic"
@@ -73,7 +75,9 @@ func Action(ctx context.Context, cmd *cli.Command) error {
 	blastDBPath := config.Blast.DBPath
 	blastClient := blastclient.New(config.Blast.DatabasesURL)
 	indexPrefix := config.Elasticsearch.IndexPrefix
+	appSettingsRepo := repoappsettings.New(db)
 	assemblyVersionRepo := repoassemblyversion.New(db)
+	viewPromoter := jbrowse2.DefaultViewPromoter{}
 
 	synonymHandler := handlers.NewSynonymHandler(versionRepo, synonymUC, synonymRepo, uploadFileRepo, indexPrefix)
 
@@ -100,10 +104,10 @@ func Action(ctx context.Context, cmd *cli.Command) error {
 			"nucl", "RNA", "rna", blastDBPath, jobRepo,
 		),
 		entity.JobTypeBlastPublish:            handlers.NewPublishBlastHandler(blastClient),
-		entity.JobTypeGenomicFNASetupJBrowse2: handlers.NewSetupFNAJBrowse2Handler(jobRepo),
-		entity.JobTypeGenomicGFFSetupJBrowse2: handlers.NewSetupGFFJBrowse2Handler(assemblyVersionRepo),
+		entity.JobTypeGenomicFNASetupJBrowse2: handlers.NewSetupFNAJBrowse2Handler(jobRepo, appSettingsRepo, viewPromoter),
+		entity.JobTypeGenomicGFFSetupJBrowse2: handlers.NewSetupGFFJBrowse2Handler(assemblyVersionRepo, appSettingsRepo, viewPromoter),
 		entity.JobTypeDsRNACSV:                handlers.NewDsRNACSVHandler(versionRepo, dsrnaUC, dsrnaRepo, indexPrefix),
-		entity.JobTypeJBrowseTrack:            handlers.NewJBrowseTrackHandler(),
+		entity.JobTypeJBrowseTrack:            handlers.NewJBrowseTrackHandler(appSettingsRepo, viewPromoter),
 		entity.JobTypeJBrowseTrackDelete:      handlers.NewDeleteJBrowseTrackHandler(uploadFileRepo),
 		entity.JobTypeOrthologyBundle: handlers.NewBundleHandler(
 			uploadspec.Bundles[entity.FileTypeOrthologyBundle], uploadFileRepo, jobRepo, versionRepo,

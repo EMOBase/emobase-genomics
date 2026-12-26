@@ -56,7 +56,7 @@ both `null` when unset.
 | `status` from the whole Version's jobs | `status` rolled up across every assembly + orthology: `PROCESSING` > `ERROR` > `READY` > `DRAFT`. No file is required, so `MISSING_REQUIRED_FILE` now only means zero assemblies |
 
 ### `POST /versions/{name}/release` — same request, per-assembly behavior
-- Still no body. Validates that the current files' jobs are all DONE, then only sets this Version as the app's default and writes `.default-version`; it no longer enqueues BLAST/JBrowse2 jobs or deletes previous versions' databases. All BLAST DB builds/publishes happen per uploaded file.
+- Still no body. Validates that the current files' jobs are all DONE, then sets this Version as the app's default, writes `.default-version`, and best-effort promotes every assembly's JBrowse2 view in the default session; it no longer enqueues BLAST/JBrowse2 jobs or deletes previous versions' databases. All BLAST DB builds/publishes and JBrowse2 setup happen per uploaded file (upload jobs promote their own view only when their version is currently default).
 - Preconditions remain: at least one Assembly Version; all jobs of every assembly's current completed files and of the shared orthology files must be `DONE` (`422` otherwise).
 - The response's `jobs` list is always empty.
 

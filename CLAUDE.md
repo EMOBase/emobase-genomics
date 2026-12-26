@@ -226,9 +226,9 @@ one database entry in memory without a container restart. BLAST DB paths are
 with no "chosen species" concept. BLAST DBs are built at upload time, not at release.
 `ReleaseVersion` (`usecase/version/version.go`) validates that the current files' jobs are
 `DONE` (at least one assembly, every assembly's current completed files, and the shared
-orthology files), then sets `app_settings.default_version_id` and writes `.default-version`;
-it enqueues no jobs. Version/assembly deletion removes files directly and unpublishes
-entries best-effort.
+orthology files), then sets `app_settings.default_version_id`, writes `.default-version`
+and best-effort promotes every assembly of the version in JBrowse2; it enqueues no jobs.
+Version/assembly deletion removes files directly and unpublishes entries best-effort.
 
 **Bundles** upload many files of one child type at once: a `.tar.gz` or `.zip` archive holding the data
 files plus a `manifest.csv` (one row per file, one column per metadata field; header
@@ -265,13 +265,12 @@ its handler's `OnComplete` (see Elasticsearch conventions).
 
 ### JBrowse2 and BLAST integration
 
-Workers shell out to the `jbrowse` CLI and scripts in `scripts/` (`setup_jbrowse2_fna.sh`,
+Workers and the API shell out to the `jbrowse` CLI and scripts in `scripts/` (`setup_jbrowse2_fna.sh`,
 `setup_jbrowse2_gff.sh`, `add_jbrowse_track.sh`, `delete_jbrowse_track.sh`,
 `delete_jbrowse_version.sh`, `set_default_jbrowse2_view.sh`, `setup_blast.sh`) to mutate
-the
-JBrowse2 web root (`/web`, bind-mounted from `./data/jbrowse2`) and BLAST databases
-(`/db`, via `makeblastdb`). JBrowse2 default-view promotion and track ordering are
-being moved off release in a follow-up phase. `config.json` under the JBrowse2 web root is mutated concurrently by
+the JBrowse2 web root (`/web`, bind-mounted from `./data/jbrowse2`) and BLAST databases
+(`/db`, via `makeblastdb`). Track ordering is being moved off release in a follow-up phase.
+`config.json` under the JBrowse2 web root is mutated concurrently by
 multiple workers/scripts — **all writers must flock `/web/data/.jbrowse-config.lock`**
 before touching it (a previously-fixed data-loss bug; see any script that writes
 `config.json` for the pattern). `jbrowse remove-track` only edits `config.json`: it leaves
@@ -303,12 +302,15 @@ view entry reflects "this is the currently active version" by itself, and old en
 are never removed just because a newer version is released (only explicit
 Version/Assembly-Version deletion, via `delete_jbrowse_version.sh` keyed by
 `AssemblyID`, removes one — deleting a whole Version loops that same single-assembly
-script once per assembly it had). JBrowse2 default-view promotion and track ordering
-were previously done by `finalizeBlastRelease` at release; those side effects are being
-moved off release in a follow-up phase. `set_default_jbrowse2_view.sh` moves one
+script once per assembly it had). `set_default_jbrowse2_view.sh` moves one
 assembly's view to the front of `defaultSession.views` (so JBrowse2 opens it first with
 no explicit session) and prunes views for assemblies that no longer exist; it does not
-delete history.
+delete history. `/release` calls it best-effort for every assembly of the version becoming
+default; JBrowse2-affecting upload jobs (`GENOMIC.FNA:SETUP_JBROWSE2`,
+`GENOMIC.GFF:SETUP_JBROWSE2`, `JBROWSE.TRACK`) call it for their own assembly only when
+that assembly's version is currently the default. Order across assemblies is not
+significant (the portal JBrowse2 page is mainly for debugging). Track order is still
+rebuilt in a follow-up phase.
 
 ### Elasticsearch conventions
 

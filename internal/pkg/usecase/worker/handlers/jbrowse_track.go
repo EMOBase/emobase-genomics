@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/jbrowse2"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/jobpayload"
 	"github.com/rs/zerolog/log"
 )
@@ -19,10 +20,13 @@ const (
 )
 
 // JBrowseTrackHandler runs `jbrowse add-track` to register an uploaded track file.
-type JBrowseTrackHandler struct{}
+type JBrowseTrackHandler struct {
+	appSettingsRepo IAppSettingsRepository
+	viewPromoter    jbrowse2.ViewPromoter
+}
 
-func NewJBrowseTrackHandler() *JBrowseTrackHandler {
-	return &JBrowseTrackHandler{}
+func NewJBrowseTrackHandler(appSettingsRepo IAppSettingsRepository, viewPromoter jbrowse2.ViewPromoter) *JBrowseTrackHandler {
+	return &JBrowseTrackHandler{appSettingsRepo: appSettingsRepo, viewPromoter: viewPromoter}
 }
 
 func (h *JBrowseTrackHandler) Handle(ctx context.Context, job entity.Job) (json.RawMessage, error) {
@@ -59,6 +63,13 @@ func (h *JBrowseTrackHandler) Handle(ctx context.Context, job entity.Job) (json.
 		Msgf("%s completed successfully", entity.JobTypeJBrowseTrack)
 
 	return nil, nil
+}
+
+// OnComplete promotes this assembly's JBrowse2 view when its version is the
+// current default. Best-effort; errors are logged in the promotion helper.
+func (h *JBrowseTrackHandler) OnComplete(ctx context.Context, job entity.Job, _ json.RawMessage) error {
+	promoteAssemblyViewIfDefault(ctx, h.appSettingsRepo, h.viewPromoter, job)
+	return nil
 }
 
 // DeleteJBrowseTrackHandler removes the track from JBrowse2 (its config entry,

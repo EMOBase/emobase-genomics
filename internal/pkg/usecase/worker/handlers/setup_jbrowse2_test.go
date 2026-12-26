@@ -57,7 +57,7 @@ func TestSetupGFFJBrowse2_FailsWhenAssemblyIsGone(t *testing.T) {
 	}
 	p := json.RawMessage(raw)
 
-	_, err = NewSetupGFFJBrowse2Handler(fakeLinkAssemblies{}).Handle(context.Background(), entity.Job{Payload: &p})
+	_, err = NewSetupGFFJBrowse2Handler(fakeLinkAssemblies{}, nil, nil).Handle(context.Background(), entity.Job{Payload: &p})
 	if err == nil || !strings.Contains(err.Error(), "assembly 7 not found") {
 		t.Fatalf("error = %v, want assembly 7 not found", err)
 	}
