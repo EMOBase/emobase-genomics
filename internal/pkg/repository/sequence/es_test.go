@@ -26,6 +26,12 @@ func TestDeleteReplaced_ScopedToTypeAndReplacedFiles(t *testing.T) {
 	if !strings.Contains(rt.Requests[1].Query, "conflicts=proceed") {
 		t.Errorf("delete_by_query params %q, want conflicts=proceed", rt.Requests[1].Query)
 	}
+	// A file that failed before anything was indexed has no index to clean.
+	for _, r := range rt.Requests {
+		if !strings.Contains(r.Query, "ignore_unavailable=true") {
+			t.Errorf("%s params %q, want ignore_unavailable=true", r.Path, r.Query)
+		}
+	}
 
 	var q struct {
 		Query struct {

@@ -226,13 +226,21 @@ func (uc *UseCase) handlePreUploadCreate(hook tusd.HookEvent) (tusd.HTTPResponse
 		newMeta["_displayLabel"] = version.Name + " — " + assemblyVersion.Name
 	}
 
-	// 9. Files are stored under their uploaded name, so refuse one that would
-	// take the place of a stored file it doesn't replace (see storedNameConflict)
-	// before any data is sent.
+	// 9. Refuse an upload that a delete job in progress would undo.
 	var assemblyVersionID *uint64
 	if assemblyVersion != nil {
 		assemblyVersionID = &assemblyVersion.ID
 	}
+	if conflict, err := uc.racingDeleteConflict(hook.Context, fileType, assemblyVersionID); err != nil {
+		log.Ctx(hook.Context).Err(err).Msg("delete job lookup failed in pre-upload hook")
+		return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, err
+	} else if conflict != "" {
+		return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, uploadError(http.StatusConflict, conflict)
+	}
+
+	// 10. Files are stored under their uploaded name, so refuse one that would
+	// take the place of a stored file it doesn't replace (see storedNameConflict)
+	// before any data is sent.
 	conflict, err := uc.storedNameConflict(hook.Context, fileType, assemblyVersionID, uc.storedPath(newMeta), fileName)
 	if err != nil {
 		log.Ctx(hook.Context).Err(err).Msg("stored file lookup failed in pre-upload hook")
@@ -366,6 +374,19 @@ func (uc *UseCase) handlePreFinish(hook tusd.HookEvent) (tusd.HTTPResponse, erro
 		return tusd.HTTPResponse{}, uploadError(http.StatusUnprocessableEntity, fmt.Sprintf("uploaded file is not a valid %s", format))
 	}
 
+	// Checked when the upload was created, and again now: a delete may have been
+	// requested meanwhile, and its job would remove this file or its data.
+	assemblyVersionID, _ := parseOptionalAssemblyVersionID(upload.MetaData)
+	if conflict, err := uc.racingDeleteConflict(ctx, upload.MetaData["fileType"], assemblyVersionID); err != nil {
+		log.Ctx(ctx).Err(err).Str("uploadID", upload.ID).Msg("failed to check for delete jobs")
+		return uc.discardUnstoredUpload(ctx, upload.ID)
+	} else if conflict != "" {
+		log.Ctx(ctx).Warn().Str("uploadID", upload.ID).Msg("delete requested during upload, discarding")
+		uc.removeUploadFiles(upload.ID)
+		_ = uc.uploadRepo.UpdateStatus(ctx, upload.ID, entity.UploadStatusFailed)
+		return tusd.HTTPResponse{}, uploadError(http.StatusConflict, conflict)
+	}
+
 	dstPath := uc.storedPath(upload.MetaData)
 	dstDir := filepath.Dir(dstPath)
 
@@ -377,7 +398,6 @@ func (uc *UseCase) handlePreFinish(hook tusd.HookEvent) (tusd.HTTPResponse, erro
 	// Checked when the upload was created, and again now: another upload may
 	// have been stored under this name meanwhile. A file that replaces the
 	// stored one overwrites it here.
-	assemblyVersionID, _ := parseOptionalAssemblyVersionID(upload.MetaData)
 	if conflict, err := uc.storedNameConflict(ctx, upload.MetaData["fileType"], assemblyVersionID, dstPath, fileName); err != nil {
 		log.Ctx(ctx).Err(err).Str("path", dstPath).Msg("failed to check upload destination")
 		return uc.discardUnstoredUpload(ctx, upload.ID)
@@ -940,6 +960,9 @@ func (uc *UseCase) tryEnqueueGFFSetupJBrowse2(ctx context.Context, versionID uin
 var ErrUploadFileNotFound = errors.New("upload file not found")
 var ErrUploadFileNotDeletable = errors.New("this file type does not support deletion")
 var ErrUploadFileDeletePending = errors.New("a delete job for this file is already pending or running")
+var ErrUploadFileBusy = errors.New("a job is still pending or running on a file of this assembly")
+var ErrUploadFileNotCurrent = errors.New("only the assembly's current file of this type can be deleted")
+var ErrGenomeHasTracks = errors.New("this assembly still has a genomic.gff or jbrowse.track file; delete those first, or upload a new genomic.fna to replace this one")
 var ErrVersionNotFound = errors.New("version not found")
 var ErrVersionArchived = errors.New("version is archived; unarchive it first")
 
@@ -1002,6 +1025,89 @@ var deletableFileTypes = map[string]string{
 	entity.FileTypeOrthologyTSV:   entity.JobTypeOrthologyTSVDelete,
 	entity.FileTypeJBrowseTrack:   entity.JobTypeJBrowseTrackDelete,
 	entity.FileTypeSpeciesSynonym: entity.JobTypeSpeciesSynonymDelete,
+	entity.FileTypeGenomicFNA:     entity.JobTypeGenomicFNADelete,
+	entity.FileTypeGenomicGFF:     entity.JobTypeGenomicGFFDelete,
+	entity.FileTypeRNAFNA:         entity.JobTypeRNAFNADelete,
+	entity.FileTypeCDSFNA:         entity.JobTypeCDSFNADelete,
+	entity.FileTypeProteinFAA:     entity.JobTypeProteinFAADelete,
+	entity.FileTypeDsRNACSV:       entity.JobTypeDsRNACSVDelete,
+}
+
+// genomeTrackFileTypes are drawn on the JBrowse2 assembly made from the
+// assembly's genomic.fna, so they must not outlive it: nothing adds their
+// tracks back when a new genomic.fna is uploaded.
+var genomeTrackFileTypes = []string{entity.FileTypeGenomicGFF, entity.FileTypeJBrowseTrack}
+
+// checkSingleFileDeletable says why f, of a one-file-per-assembly type, may not
+// be deleted now.
+func (uc *UseCase) checkSingleFileDeletable(ctx context.Context, f *entity.UploadFile) error {
+	if f.AssemblyVersionID == nil {
+		return ErrUploadFileNotDeletable
+	}
+	assemblyVersionID := *f.AssemblyVersionID
+
+	// What was built from an earlier file is the current one's by now.
+	current, err := uc.uploadRepo.FindLatestCompletedByAssemblyVersionAndType(ctx, assemblyVersionID, f.FileType)
+	if err != nil {
+		return err
+	}
+	if current == nil || current.ID != f.ID {
+		return ErrUploadFileNotCurrent
+	}
+
+	busyTypes := []string{f.FileType}
+	if f.FileType == entity.FileTypeGenomicFNA {
+		files, err := uc.uploadRepo.ListByAssemblyVersionID(ctx, assemblyVersionID)
+		if err != nil {
+			return err
+		}
+		for _, other := range files {
+			if other.UploadStatus == entity.UploadStatusCompleted && slices.Contains(genomeTrackFileTypes, other.FileType) {
+				return ErrGenomeHasTracks
+			}
+		}
+		// A bundle's job still has tracks to add, and an upload's job exists
+		// shortly before its file counts as completed above.
+		busyTypes = append(busyTypes, entity.FileTypeJBrowseTrackBundle)
+		busyTypes = append(busyTypes, genomeTrackFileTypes...)
+	}
+	for _, fileType := range busyTypes {
+		busy, err := uc.jobRepo.HasActiveJobForFileTypeInAssemblyVersion(ctx, assemblyVersionID, fileType)
+		if err != nil {
+			return err
+		}
+		if busy {
+			return fmt.Errorf("%w: %s", ErrUploadFileBusy, fileType)
+		}
+	}
+	return nil
+}
+
+// racingDeleteConflict says why an upload of fileType may not be stored now, or
+// returns "" if it may: a pending or running delete job would also remove what
+// the upload is about to build. That is one of the assembly's file of the same
+// type, or for a JBrowse2 track one of its genomic.fna.
+func (uc *UseCase) racingDeleteConflict(ctx context.Context, fileType string, assemblyVersionID *uint64) (string, error) {
+	if assemblyVersionID == nil {
+		return "", nil
+	}
+	var deleteJobTypes []string
+	if entity.IsSingleFileType(fileType) {
+		deleteJobTypes = append(deleteJobTypes, deletableFileTypes[fileType])
+	}
+	if fileType == entity.FileTypeJBrowseTrackBundle || slices.Contains(genomeTrackFileTypes, fileType) {
+		deleteJobTypes = append(deleteJobTypes, entity.JobTypeGenomicFNADelete)
+	}
+	for _, jobType := range deleteJobTypes {
+		deleting, err := uc.jobRepo.HasActiveJobOfTypeForAssemblyVersion(ctx, *assemblyVersionID, jobType)
+		if err != nil {
+			return "", err
+		}
+		if deleting {
+			return fmt.Sprintf("a %s job is pending or running for this assembly; upload again once it is done", jobType), nil
+		}
+	}
+	return "", nil
 }
 
 func (uc *UseCase) DeleteFile(ctx context.Context, id string, deletedBy string) (*entity.Job, error) {
@@ -1031,6 +1137,11 @@ func (uc *UseCase) DeleteFile(ctx context.Context, id string, deletedBy string) 
 	}
 	if hasActive {
 		return nil, ErrUploadFileDeletePending
+	}
+	if entity.IsSingleFileType(f.FileType) {
+		if err := uc.checkSingleFileDeletable(ctx, f); err != nil {
+			return nil, err
+		}
 	}
 
 	rawPayload, err := json.Marshal(jobpayload.DeleteFilePayload{

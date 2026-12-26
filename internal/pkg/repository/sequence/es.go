@@ -80,7 +80,9 @@ func (r *ElasticSearchRepository) bulkIndex(
 // indexed from one of replacedFileIDs, or that have no file_id at all (indexed
 // before documents were tagged with their file). The index is refreshed first,
 // and a document rewritten since its match is left alone (conflicts=proceed),
-// so sequences the new file just wrote are never deleted.
+// so sequences the new file just wrote are never deleted. An index that doesn't
+// exist has nothing to delete: a file that failed before any sequence was
+// indexed must still be deletable.
 func (r *ElasticSearchRepository) DeleteReplaced(ctx context.Context, indexName, sequenceType string, replacedFileIDs []string) error {
 	if replacedFileIDs == nil {
 		replacedFileIDs = []string{}
@@ -102,6 +104,7 @@ func (r *ElasticSearchRepository) DeleteReplaced(ctx context.Context, indexName,
 	refreshRes, err := r.esClient.Indices.Refresh(
 		r.esClient.Indices.Refresh.WithContext(ctx),
 		r.esClient.Indices.Refresh.WithIndex(indexName),
+		r.esClient.Indices.Refresh.WithIgnoreUnavailable(true),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to refresh %q: %w", indexName, err)
@@ -116,6 +119,7 @@ func (r *ElasticSearchRepository) DeleteReplaced(ctx context.Context, indexName,
 		bytes.NewReader(body),
 		r.esClient.DeleteByQuery.WithContext(ctx),
 		r.esClient.DeleteByQuery.WithConflicts("proceed"),
+		r.esClient.DeleteByQuery.WithIgnoreUnavailable(true),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to delete replaced sequences: %w", err)
