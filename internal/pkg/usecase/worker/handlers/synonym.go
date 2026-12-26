@@ -23,7 +23,6 @@ type ISynonymUseCase interface {
 
 type ISynonymRepository interface {
 	SetAlias(ctx context.Context, indexName, aliasName, assemblyKey string) error
-	DeleteByFileID(ctx context.Context, indexName, fileID string) error
 	DeleteByFileIDs(ctx context.Context, indexName string, fileIDs []string) error
 }
 
@@ -95,6 +94,7 @@ func (h *SynonymHandler) Handle(ctx context.Context, job entity.Job) (json.RawMe
 // fb_synonym_*           → FlyBaseSynonymParser          (Dmel fb_synonym files)
 // fbgn_fbtr_fbpp_*       → FlyBaseGeneRNAProteinMapParser (Dmel gene/RNA/protein map)
 // ib_tc*, dsrna_gene*    → IBTCParser                    (dsRNA-to-gene mapping, any species)
+// any other *.csv.gz     → CustomCSVParser               (user-defined synonyms, any species)
 func (h *SynonymHandler) parserForFile(payload jobpayload.SpeciesSynonymPayload) synonymparser.ISynonymParser {
 	base := strings.ToLower(filepath.Base(payload.FilePath))
 	switch {
@@ -106,6 +106,8 @@ func (h *SynonymHandler) parserForFile(payload jobpayload.SpeciesSynonymPayload)
 		return synonymparser.NewFlyBaseGeneRNAProteinMapParser(payload.Species)
 	case strings.HasPrefix(base, "ib_tc"), strings.HasPrefix(base, "dsrna_gene"):
 		return synonymparser.NewIBTCParser(payload.Species)
+	case strings.HasSuffix(base, ".csv.gz"), strings.HasSuffix(base, ".csv.gzip"):
+		return synonymparser.NewCustomCSVParser(payload.Species)
 	default:
 		return nil
 	}
@@ -149,7 +151,8 @@ func (h *SynonymHandler) OnComplete(ctx context.Context, job entity.Job, _ json.
 }
 
 // OnFailure removes any partially-inserted ES records for the file so the index
-// is not left in a dirty state.
+// is not left in a dirty state. The last ones were indexed just before the
+// failure, so it needs DeleteByFileIDs, which refreshes the index to see them.
 func (h *SynonymHandler) OnFailure(ctx context.Context, job entity.Job, _ error) error {
 	var payload jobpayload.SpeciesSynonymPayload
 	if err := json.Unmarshal(*job.Payload, &payload); err != nil {
@@ -166,7 +169,7 @@ func (h *SynonymHandler) OnFailure(ctx context.Context, job entity.Job, _ error)
 	aliasName := fmt.Sprintf("%s-synonym-%s", h.indexPrefix, indexname.FromVersionName(version.Name))
 	indexName := fmt.Sprintf("%s-%s-%d", aliasName, entity.FormatAssemblyID(payload.VersionID, payload.AssemblyVersionID), version.CreatedAt.Unix())
 
-	if err := h.synonymRepo.DeleteByFileID(ctx, indexName, payload.UploadFileID); err != nil {
+	if err := h.synonymRepo.DeleteByFileIDs(ctx, indexName, []string{payload.UploadFileID}); err != nil {
 		log.Ctx(ctx).Warn().Err(err).
 			Str("indexName", indexName).
 			Str("fileID", payload.UploadFileID).

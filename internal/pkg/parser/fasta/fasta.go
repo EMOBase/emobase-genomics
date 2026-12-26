@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/EMOBase/emobase-genomics/internal/pkg/panics"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/parser/text"
 )
 
@@ -17,6 +18,7 @@ func ReadFastaRecords(ctx context.Context, f io.Reader) (<-chan FastaRecord, <-c
 	go func() {
 		defer close(recordCh)
 		defer close(errCh)
+		defer panics.Catch(func(err error) { errCh <- err })
 
 		textCh, textErrCh := text.ReadLines(ctx, f)
 		var currentHeader string

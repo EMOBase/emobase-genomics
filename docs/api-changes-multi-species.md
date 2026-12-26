@@ -80,6 +80,9 @@ both `null` when unset.
 | `GET /genes/{species}` | Each entry gains `assemblyVersionId` and `assemblyKey` (e.g. `6`, `"v4a6"`), the assembly its data comes from. A gene that several assemblies of the species have comes back once per assembly, each with that assembly's data only (was: one merged entry). |
 | `GET /orthology/{species}` | No request/response change; reads now span every species' index in the Version. |
 | `GET /search/_suggest` | New optional `species` param: suggests only that species' synonyms, ranked the same way. Without it, unchanged (every species). Needs `es:migrate` on deploy, which adds the field it reads to existing synonym indexes. |
+| `POST /uploads` (tus) | `species.synonym` also accepts user-defined synonyms: a `*.csv.gz` with the columns `gene_id`, `type` (free text) and `synonym`, whose name does not start with `fb_synonym_`, `fbgn_fbtr_fbpp_`, `ib_tc` or `dsrna_gene`. Before, the job of such a file failed with `unrecognised synonym file`. |
+| `GET /genes/{species}` | New `synonyms: [{ type, synonym }]`: the gene's user-defined synonyms in that assembly, omitted when it has none. |
+| `GET /search`, `GET /search/_suggest` | Also match user-defined synonyms; suggestions rank them last. No shape change. A species search that matches one returns that species' `genes` instead of falling back to other species. |
 | `GET /jobs` | New optional `type` filter: one job type, exact match (e.g. `?version=v1&type=GENOMIC.FNA:SETUP_BLAST`). An unknown type is `400 invalid type filter`. Without `type`, every job is listed as before. |
 
 ## Deprecated

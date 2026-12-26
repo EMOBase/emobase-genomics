@@ -111,3 +111,57 @@ func TestGetGenesBySpecies_FailsOnIndexWithoutAssembly(t *testing.T) {
 		t.Fatalf("got %+v and no error, want an error naming the index", got)
 	}
 }
+
+// User-defined synonyms come back in synonyms only, with the type as the user
+// wrote it, in a stable order and in their own assembly's entry. A user type
+// named like an internal one neither changes that field nor is matched by its
+// query param.
+func TestGetGenesBySpecies_UserDefinedSynonyms(t *testing.T) {
+	const syn7, syn8 = "emobase-synonym-v1-v1a7-1700000000", "emobase-synonym-v1-v1a8-1700000000"
+	const gene = "Tcas:TC000001"
+	uc := newTwoAssemblyGenesUseCase([]entity.Synonym{
+		{Gene: gene, Type: "CUSTOM:SYMBOL", Synonym: "user-symbol", Index: syn7},
+		{Gene: gene, Type: "CUSTOM:Lab name", Synonym: "z", Index: syn7},
+		{Gene: gene, Type: "CUSTOM:Lab name", Synonym: "a", Index: syn7},
+		{Gene: gene, Type: entity.SYNONYM_TYPE_CURRENT_ID, Synonym: "TC000001", Index: syn7},
+		{Gene: gene, Type: entity.SYNONYM_TYPE_SYMBOL, Synonym: "sym-7", Index: syn7},
+		{Gene: gene, Type: entity.SYNONYM_TYPE_CURRENT_ID, Synonym: "TC000001", Index: syn8},
+	})
+	got, err := uc.GetGenesBySpecies(context.Background(), "Tcas", "TC000001", "", "", "", "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d entries, want 2 (one per assembly): %+v", len(got), got)
+	}
+	want := []GeneSynonym{{"Lab name", "a"}, {"Lab name", "z"}, {"SYMBOL", "user-symbol"}}
+	if !slices.Equal(got[0].Synonyms, want) {
+		t.Errorf("assembly 7: synonyms %+v, want %+v", got[0].Synonyms, want)
+	}
+	if got[0].Symbol != "sym-7" {
+		t.Errorf("assembly 7: symbol %q, want its own sym-7", got[0].Symbol)
+	}
+	if len(got[1].Synonyms) != 0 {
+		t.Errorf("assembly 8: synonyms %+v, want none (they are assembly 7's)", got[1].Synonyms)
+	}
+
+	bySymbol, err := uc.GetGenesBySpecies(context.Background(), "Tcas", "", "user-symbol", "", "", "v1")
+	if err != nil || len(bySymbol) != 0 {
+		t.Errorf("symbol=user-symbol: got %+v, error %v, want no gene", bySymbol, err)
+	}
+}
+
+// A user's file may name a gene its assembly doesn't have. That must not
+// invent an entry for the assembly, holding nothing but the gene's ID.
+func TestGetGenesBySpecies_UserDefinedSynonymAloneAddsNoEntry(t *testing.T) {
+	got, err := newTwoAssemblyGenesUseCase([]entity.Synonym{
+		{Gene: "Tcas:TC000001", Type: "CUSTOM:Lab name", Synonym: "x", Index: "emobase-synonym-v1-v1a8-1700000000"},
+		{Gene: "Tcas:TC000001", Type: entity.SYNONYM_TYPE_CURRENT_ID, Synonym: "TC000001", Index: "emobase-synonym-v1-v1a7-1700000000"},
+	}).GetGenesBySpecies(context.Background(), "Tcas", "TC000001", "", "", "", "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].AssemblyVersionID != 7 || len(got[0].Synonyms) != 0 {
+		t.Fatalf("got %+v, want only assembly 7's entry, without assembly 8's synonym", got)
+	}
+}

@@ -17,6 +17,12 @@ type GeneSequence struct {
 	Seq string `json:"seq"`
 }
 
+// GeneSynonym is a user-defined synonym of a gene, its type as the user wrote it.
+type GeneSynonym struct {
+	Type    string `json:"type"`
+	Synonym string `json:"synonym"`
+}
+
 type GeneDetail struct {
 	ID string `json:"id"`
 	// The assembly this entry's data comes from, by its numeric ID and by its
@@ -30,6 +36,9 @@ type GeneDetail struct {
 	// PreviousIDs are the gene's identifiers in earlier annotations (OLD_ID
 	// synonyms), sorted and without duplicates.
 	PreviousIDs []string `json:"previousIds,omitempty"`
+	// Synonyms are the gene's user-defined synonyms only, sorted by type, then
+	// synonym. The other synonym types have their own fields.
+	Synonyms []GeneSynonym `json:"synonyms,omitempty"`
 
 	Start   *int   `json:"start,omitempty"`
 	End     *int   `json:"end,omitempty"`
@@ -94,6 +103,7 @@ func (uc *UseCase) GetGenesBySpecies(ctx context.Context, species, ids, symbol, 
 	// of the Version, and two assemblies' documents can share a gene or ID.
 	geneSeqIDs := make(map[assemblyDoc][]string)
 	geneSynonymMap := make(map[assemblyDoc][]entity.Synonym)
+	customSynonyms := make(map[assemblyDoc][]GeneSynonym)
 	geneAssemblies := make(map[string][]string) // gene → keys of the assemblies that have it
 	var allSeqIDs []string
 	for _, s := range geneSynonyms {
@@ -102,6 +112,12 @@ func (uc *UseCase) GetGenesBySpecies(ctx context.Context, species, ids, symbol, 
 			return nil, err
 		}
 		k := assemblyDoc{assembly: assembly, id: s.Gene}
+		// A user-defined synonym doesn't mean the assembly has the gene: its
+		// file may name any gene, so it adds no entry of its own.
+		if userType, ok := strings.CutPrefix(s.Type, entity.SYNONYM_TYPE_CUSTOM_PREFIX); ok {
+			customSynonyms[k] = append(customSynonyms[k], GeneSynonym{Type: userType, Synonym: s.Synonym})
+			continue
+		}
 		if _, ok := geneSynonymMap[k]; !ok {
 			geneAssemblies[s.Gene] = append(geneAssemblies[s.Gene], assembly)
 		}
@@ -161,6 +177,11 @@ func (uc *UseCase) GetGenesBySpecies(ctx context.Context, species, ids, symbol, 
 			detail := GeneDetail{ID: geneID, AssemblyVersionID: assemblyVersionIDOf(assembly), AssemblyKey: assembly}
 
 			detail.PreviousIDs = previousIDs(geneSynonymMap[k])
+
+			detail.Synonyms = customSynonyms[k]
+			slices.SortFunc(detail.Synonyms, func(a, b GeneSynonym) int {
+				return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Synonym, b.Synonym))
+			})
 
 			for _, s := range geneSynonymMap[k] {
 				switch s.Type {

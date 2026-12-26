@@ -24,7 +24,8 @@ func (f fakeOrthologyRepo) ListByOrthologs(_ context.Context, _ string, genes []
 
 // "vermilion" names a Tcas and a Dmel gene of one orthology group; "lsta-only"
 // names a Lymnaea gene in no orthology group; "split" names the Tcas gene of the
-// group and the Lymnaea gene in none.
+// group and the Lymnaea gene in none; "lab-verm" is a user-defined synonym of
+// the group's Tcas gene.
 func newSearchUseCase() *UseCase {
 	synonyms := fakeSynonymRepo{docs: []entity.Synonym{
 		{Gene: "Tcas:TC016177", Type: entity.SYNONYM_TYPE_SYMBOL, Synonym: "vermilion"},
@@ -32,6 +33,7 @@ func newSearchUseCase() *UseCase {
 		{Gene: "Lsta:GS0001", Type: entity.SYNONYM_TYPE_SYMBOL, Synonym: "lsta-only"},
 		{Gene: "Tcas:TC016177", Type: entity.SYNONYM_TYPE_SYMBOL, Synonym: "split"},
 		{Gene: "Lsta:GS0001", Type: entity.SYNONYM_TYPE_SYMBOL, Synonym: "split"},
+		{Gene: "Tcas:TC016177", Type: "CUSTOM:Lab name", Synonym: "lab-verm"},
 	}}
 	orthologies := fakeOrthologyRepo{docs: []entity.Orthology{
 		{Group: "1.OrthoMCL:OG0001", Orthologs: []string{"Tcas:TC016177", "Dmel:FBgn0003996"}},
@@ -59,6 +61,8 @@ func TestSearch_SpeciesMatchesAreGenes_OtherwiseOrthologyOrOtherGenes(t *testing
 		{"species without a match: others' orthology", "vermilion", "Lsta", "matchedGenes [Dmel FBgn0003996, Tcas TC016177] + orthologies [OG0001: Dmel FBgn0003996, Tcas TC016177]"},
 		{"every species, no orthology: otherGenes", "lsta-only", "", "matchedGenes [Lsta GS0001] + otherGenes [Lsta GS0001]"},
 		{"every species, split: orthology and otherGenes", "split", "", "matchedGenes [Lsta GS0001, Tcas TC016177] + orthologies [OG0001: Dmel FBgn0003996, Tcas TC016177] + otherGenes [Lsta GS0001]"},
+		{"user-defined synonym, species search", "lab-verm", "Tcas", "genes [TC016177]"},
+		{"user-defined synonym, every species", "lab-verm", "", "matchedGenes [Tcas TC016177] + orthologies [OG0001: Dmel FBgn0003996, Tcas TC016177]"},
 		{"no match anywhere", "nothing", "Tcas", "none"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
