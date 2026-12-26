@@ -21,12 +21,17 @@ const (
 
 // JBrowseTrackHandler runs `jbrowse add-track` to register an uploaded track file.
 type JBrowseTrackHandler struct {
+	jobRepo         IJobRepository
 	appSettingsRepo IAppSettingsRepository
 	viewPromoter    jbrowse2.ViewPromoter
 }
 
-func NewJBrowseTrackHandler(appSettingsRepo IAppSettingsRepository, viewPromoter jbrowse2.ViewPromoter) *JBrowseTrackHandler {
-	return &JBrowseTrackHandler{appSettingsRepo: appSettingsRepo, viewPromoter: viewPromoter}
+func NewJBrowseTrackHandler(jobRepo IJobRepository, appSettingsRepo IAppSettingsRepository, viewPromoter jbrowse2.ViewPromoter) *JBrowseTrackHandler {
+	return &JBrowseTrackHandler{
+		jobRepo:         jobRepo,
+		appSettingsRepo: appSettingsRepo,
+		viewPromoter:    viewPromoter,
+	}
 }
 
 func (h *JBrowseTrackHandler) Handle(ctx context.Context, job entity.Job) (json.RawMessage, error) {
@@ -66,9 +71,11 @@ func (h *JBrowseTrackHandler) Handle(ctx context.Context, job entity.Job) (json.
 }
 
 // OnComplete promotes this assembly's JBrowse2 view when its version is the
-// current default. Best-effort; errors are logged in the promotion helper.
+// current default and rebuilds the assembly's track order. Both are
+// best-effort; errors are logged, never returned.
 func (h *JBrowseTrackHandler) OnComplete(ctx context.Context, job entity.Job, _ json.RawMessage) error {
 	promoteAssemblyViewIfDefault(ctx, h.appSettingsRepo, h.viewPromoter, job)
+	reorderAssemblyTracksBestEffort(ctx, h.jobRepo, job)
 	return nil
 }
 

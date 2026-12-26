@@ -79,6 +79,10 @@ func (promotionJobs) FindDoneByAssemblyVersionAndTypes(context.Context, uint64, 
 	return nil, nil
 }
 
+func (promotionJobs) FindByAssemblyVersionID(context.Context, uint64) ([]entity.Job, error) {
+	return nil, nil
+}
+
 func TestSetupFNAJBrowse2Handler_OnCompletePromotesWhenDefault(t *testing.T) {
 	asm := uint64(4)
 	defaultID := uint64(2)
@@ -99,11 +103,11 @@ func TestJBrowseHandlers_OnCompletePromoteWhenDefault(t *testing.T) {
 	job := entity.Job{ID: 9, VersionID: 2, AssemblyVersionID: &asm}
 
 	promoter := &promotionPromoter{}
-	if err := NewSetupGFFJBrowse2Handler(nil, promotionSettings{defaultID: &defaultID}, promoter).
+	if err := NewSetupGFFJBrowse2Handler(nil, promotionJobs{}, promotionSettings{defaultID: &defaultID}, promoter).
 		OnComplete(context.Background(), job, nil); err != nil {
 		t.Fatalf("GFF OnComplete: %v", err)
 	}
-	if err := NewJBrowseTrackHandler(promotionSettings{defaultID: &defaultID}, promoter).
+	if err := NewJBrowseTrackHandler(promotionJobs{}, promotionSettings{defaultID: &defaultID}, promoter).
 		OnComplete(context.Background(), job, nil); err != nil {
 		t.Fatalf("track OnComplete: %v", err)
 	}

@@ -105,9 +105,9 @@ func Action(ctx context.Context, cmd *cli.Command) error {
 		),
 		entity.JobTypeBlastPublish:            handlers.NewPublishBlastHandler(blastClient),
 		entity.JobTypeGenomicFNASetupJBrowse2: handlers.NewSetupFNAJBrowse2Handler(jobRepo, appSettingsRepo, viewPromoter),
-		entity.JobTypeGenomicGFFSetupJBrowse2: handlers.NewSetupGFFJBrowse2Handler(assemblyVersionRepo, appSettingsRepo, viewPromoter),
+		entity.JobTypeGenomicGFFSetupJBrowse2: handlers.NewSetupGFFJBrowse2Handler(assemblyVersionRepo, jobRepo, appSettingsRepo, viewPromoter),
 		entity.JobTypeDsRNACSV:                handlers.NewDsRNACSVHandler(versionRepo, dsrnaUC, dsrnaRepo, indexPrefix),
-		entity.JobTypeJBrowseTrack:            handlers.NewJBrowseTrackHandler(appSettingsRepo, viewPromoter),
+		entity.JobTypeJBrowseTrack:            handlers.NewJBrowseTrackHandler(jobRepo, appSettingsRepo, viewPromoter),
 		entity.JobTypeJBrowseTrackDelete:      handlers.NewDeleteJBrowseTrackHandler(uploadFileRepo),
 		entity.JobTypeOrthologyBundle: handlers.NewBundleHandler(
 			uploadspec.Bundles[entity.FileTypeOrthologyBundle], uploadFileRepo, jobRepo, versionRepo,

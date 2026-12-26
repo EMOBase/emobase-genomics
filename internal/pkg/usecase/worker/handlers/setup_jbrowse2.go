@@ -78,13 +78,15 @@ func (h *SetupFNAJBrowse2Handler) OnComplete(ctx context.Context, job entity.Job
 // annotation track and rebuild the text index.
 type SetupGFFJBrowse2Handler struct {
 	assemblyVersionRepo IAssemblyVersionRepository
+	jobRepo             IJobRepository
 	appSettingsRepo     IAppSettingsRepository
 	viewPromoter        jbrowse2.ViewPromoter
 }
 
-func NewSetupGFFJBrowse2Handler(assemblyVersionRepo IAssemblyVersionRepository, appSettingsRepo IAppSettingsRepository, viewPromoter jbrowse2.ViewPromoter) *SetupGFFJBrowse2Handler {
+func NewSetupGFFJBrowse2Handler(assemblyVersionRepo IAssemblyVersionRepository, jobRepo IJobRepository, appSettingsRepo IAppSettingsRepository, viewPromoter jbrowse2.ViewPromoter) *SetupGFFJBrowse2Handler {
 	return &SetupGFFJBrowse2Handler{
 		assemblyVersionRepo: assemblyVersionRepo,
+		jobRepo:             jobRepo,
 		appSettingsRepo:     appSettingsRepo,
 		viewPromoter:        viewPromoter,
 	}
@@ -132,9 +134,11 @@ func (h *SetupGFFJBrowse2Handler) Handle(ctx context.Context, job entity.Job) (j
 }
 
 // OnComplete promotes this assembly's JBrowse2 view when its version is the
-// current default. Best-effort; errors are logged in the promotion helper.
+// current default and rebuilds the assembly's track order. Both are
+// best-effort; errors are logged, never returned.
 func (h *SetupGFFJBrowse2Handler) OnComplete(ctx context.Context, job entity.Job, _ json.RawMessage) error {
 	promoteAssemblyViewIfDefault(ctx, h.appSettingsRepo, h.viewPromoter, job)
+	reorderAssemblyTracksBestEffort(ctx, h.jobRepo, job)
 	return nil
 }
 

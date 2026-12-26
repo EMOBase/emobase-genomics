@@ -269,7 +269,7 @@ Workers and the API shell out to the `jbrowse` CLI and scripts in `scripts/` (`s
 `setup_jbrowse2_gff.sh`, `add_jbrowse_track.sh`, `delete_jbrowse_track.sh`,
 `delete_jbrowse_version.sh`, `set_default_jbrowse2_view.sh`, `setup_blast.sh`) to mutate
 the JBrowse2 web root (`/web`, bind-mounted from `./data/jbrowse2`) and BLAST databases
-(`/db`, via `makeblastdb`). Track ordering is being moved off release in a follow-up phase.
+(`/db`, via `makeblastdb`). Track order is rebuilt by the JBrowse2 annotation/track upload jobs when they finish.
 `config.json` under the JBrowse2 web root is mutated concurrently by
 multiple workers/scripts — **all writers must flock `/web/data/.jbrowse-config.lock`**
 before touching it (a previously-fixed data-loss bug; see any script that writes
@@ -309,8 +309,8 @@ delete history. `/release` calls it best-effort for every assembly of the versio
 default; JBrowse2-affecting upload jobs (`GENOMIC.FNA:SETUP_JBROWSE2`,
 `GENOMIC.GFF:SETUP_JBROWSE2`, `JBROWSE.TRACK`) call it for their own assembly only when
 that assembly's version is currently the default. Order across assemblies is not
-significant (the portal JBrowse2 page is mainly for debugging). Track order is still
-rebuilt in a follow-up phase.
+significant (the portal JBrowse2 page is mainly for debugging). Track order is
+rebuilt once the assembly's annotation/track upload jobs finish, not at release.
 
 ### Elasticsearch conventions
 
