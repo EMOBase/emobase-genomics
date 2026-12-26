@@ -6,9 +6,11 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/EMOBase/emobase-genomics/internal/pkg/blastclient"
 	configs "github.com/EMOBase/emobase-genomics/internal/pkg/config"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/database"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/jbrowse2"
 	repoappsettings "github.com/EMOBase/emobase-genomics/internal/pkg/repository/appsettings"
 	repoassemblyversion "github.com/EMOBase/emobase-genomics/internal/pkg/repository/assemblyversion"
 	repodsrna "github.com/EMOBase/emobase-genomics/internal/pkg/repository/dsrna"
@@ -71,10 +73,11 @@ func Action(ctx context.Context, cmd *cli.Command) error {
 	dsrnaUC := ucdsrna.New(dsrnaRepo, batchSize)
 
 	blastDBPath := config.Blast.DBPath
-	blastContainerName := config.Blast.ContainerName
+	blastClient := blastclient.New(config.Blast.DatabasesURL)
 	indexPrefix := config.Elasticsearch.IndexPrefix
 	appSettingsRepo := repoappsettings.New(db)
 	assemblyVersionRepo := repoassemblyversion.New(db)
+	viewPromoter := jbrowse2.DefaultViewPromoter{}
 
 	synonymHandler := handlers.NewSynonymHandler(versionRepo, synonymUC, synonymRepo, uploadFileRepo, indexPrefix)
 
@@ -92,29 +95,20 @@ func Action(ctx context.Context, cmd *cli.Command) error {
 			uploadFileRepo, versionRepo, synonymRepo, indexPrefix,
 		),
 		entity.JobTypeGenomicFNASetupBlast: handlers.NewSetupBlastHandler(
-			"nucl", "Genome", "genome", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
+			"nucl", "Genome", "genome", blastDBPath, jobRepo,
 		),
 		entity.JobTypeProteinFAASetupBlast: handlers.NewSetupBlastHandler(
-			"prot", "Protein", "protein", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
+			"prot", "Protein", "protein", blastDBPath, jobRepo,
 		),
 		entity.JobTypeRNAFNASetupBlast: handlers.NewSetupBlastHandler(
-			"nucl", "RNA", "rna", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
+			"nucl", "RNA", "rna", blastDBPath, jobRepo,
 		),
-		entity.JobTypeGenomicFNARemoveBlast: handlers.NewRemoveBlastHandler(
-			"genome", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
-		),
-		entity.JobTypeProteinFAARemoveBlast: handlers.NewRemoveBlastHandler(
-			"protein", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
-		),
-		entity.JobTypeRNAFNARemoveBlast: handlers.NewRemoveBlastHandler(
-			"rna", blastDBPath, blastContainerName, jobRepo, appSettingsRepo, assemblyVersionRepo,
-		),
-		entity.JobTypeGenomicFNASetupJBrowse2: handlers.NewSetupFNAJBrowse2Handler(jobRepo),
-		entity.JobTypeGenomicGFFSetupJBrowse2: handlers.NewSetupGFFJBrowse2Handler(assemblyVersionRepo),
+		entity.JobTypeBlastPublish:            handlers.NewPublishBlastHandler(blastClient),
+		entity.JobTypeGenomicFNASetupJBrowse2: handlers.NewSetupFNAJBrowse2Handler(jobRepo, appSettingsRepo, viewPromoter),
+		entity.JobTypeGenomicGFFSetupJBrowse2: handlers.NewSetupGFFJBrowse2Handler(assemblyVersionRepo, jobRepo, appSettingsRepo, viewPromoter),
 		entity.JobTypeDsRNACSV:                handlers.NewDsRNACSVHandler(versionRepo, dsrnaUC, dsrnaRepo, indexPrefix),
-		entity.JobTypeJBrowseTrack:            handlers.NewJBrowseTrackHandler(),
+		entity.JobTypeJBrowseTrack:            handlers.NewJBrowseTrackHandler(jobRepo, appSettingsRepo, viewPromoter),
 		entity.JobTypeJBrowseTrackDelete:      handlers.NewDeleteJBrowseTrackHandler(uploadFileRepo),
-		entity.JobTypeBlastRestart:            handlers.NewRestartBlastHandler(blastContainerName),
 		entity.JobTypeOrthologyBundle: handlers.NewBundleHandler(
 			uploadspec.Bundles[entity.FileTypeOrthologyBundle], uploadFileRepo, jobRepo, versionRepo,
 		),

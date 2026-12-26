@@ -5,14 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"syscall"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/jobpayload"
 	"github.com/rs/zerolog/log"
 )
 
-const reorderJBrowseTracksScript = "/app/scripts/reorder_jbrowse_tracks.sh"
+const (
+	reorderJBrowseTracksScript = "/app/scripts/reorder_jbrowse_tracks.sh"
+	jbrowseDataDir             = "/web/data"
+)
 
 // buildJBrowseTrackOrder reconstructs the upload order from existing job rows.
 //
@@ -120,15 +126,88 @@ func reorderJBrowseTracks(ctx context.Context, assemblyKey string, order []strin
 	return nil
 }
 
-// reorderAssemblyVersionTracks is the release-time entry point: after every
-// track/bundle job is DONE, rebuild the manifest/upload order from the job
-// rows and apply it to both the track selector and the assembly's
-// default-session view. It is best-effort — callers log and continue on error
-// so a cosmetic ordering problem never fails a release.
+// isTrackReorderJobType reports whether a job type can add or reorder an
+// assembly's JBrowse2 tracks. FNA setup only registers the assembly.
+func isTrackReorderJobType(jobType string) bool {
+	switch jobType {
+	case entity.JobTypeJBrowseTrack, entity.JobTypeGenomicGFFSetupJBrowse2:
+		return true
+	default:
+		return false
+	}
+}
+
+// shouldReorderTracks reports whether the assembly's job rows call for a
+// track reorder: at least one reorder-relevant job is DONE and none is still
+// PENDING/RUNNING. While another one is active, the last completing job will
+// reorder instead.
+func shouldReorderTracks(jobs []entity.Job) bool {
+	hasDone := false
+	for _, j := range jobs {
+		if !isTrackReorderJobType(j.Type) {
+			continue
+		}
+		switch j.Status {
+		case entity.JobStatusPending, entity.JobStatusRunning:
+			return false
+		case entity.JobStatusDone:
+			hasDone = true
+		}
+	}
+	return hasDone
+}
+
+func lockJBrowseReorder(assemblyKey string) (*os.File, error) {
+	path := filepath.Join(jbrowseDataDir, ".jbrowse-reorder-"+assemblyKey+".lock")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func unlockJBrowseReorder(f *os.File) {
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	_ = f.Close()
+}
+
+// reorderAssemblyVersionTracks rebuilds and applies the assembly's track order
+// after an annotation/track upload job completes. It takes a per-assembly lock
+// so an older reorder snapshot cannot overwrite a newer one, and skips while
+// another reorder-triggering job for the same assembly is still active.
 func reorderAssemblyVersionTracks(ctx context.Context, jobRepo IJobRepository, asm entity.AssemblyVersion) error {
+	lock, err := lockJBrowseReorder(asm.AssemblyID())
+	if err != nil {
+		return fmt.Errorf("lock track reorder for %s: %w", asm.AssemblyID(), err)
+	}
+	defer unlockJBrowseReorder(lock)
+
 	jobs, err := jobRepo.FindByAssemblyVersionID(ctx, asm.ID)
 	if err != nil {
 		return fmt.Errorf("list jobs for %s: %w", asm.AssemblyID(), err)
 	}
+	if !shouldReorderTracks(jobs) {
+		return nil
+	}
 	return reorderJBrowseTracks(ctx, asm.AssemblyID(), buildJBrowseTrackOrder(asm.AssemblyID(), jobs))
+}
+
+// reorderAssemblyTracksBestEffort reorders the finished job's assembly tracks.
+// Errors are logged and swallowed so a cosmetic ordering problem never fails
+// an upload job.
+func reorderAssemblyTracksBestEffort(ctx context.Context, jobRepo IJobRepository, job entity.Job) {
+	if job.AssemblyVersionID == nil || jobRepo == nil {
+		return
+	}
+	asm := entity.AssemblyVersion{ID: *job.AssemblyVersionID, VersionID: job.VersionID}
+	if err := reorderAssemblyVersionTracks(ctx, jobRepo, asm); err != nil {
+		log.Ctx(ctx).Warn().Err(err).
+			Uint64("jobID", job.ID).
+			Str("assemblyID", asm.AssemblyID()).
+			Msg("failed to reorder JBrowse2 tracks")
+	}
 }

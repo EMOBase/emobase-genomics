@@ -116,7 +116,7 @@ components:
                 failure can be cleared: per assembly, the jobs of its latest file of each type;
                 for the shared orthology files, the jobs of every file not deleted, but of only
                 the latest `orthology.bundle`. Of those, only the latest attempt of each job
-                type on a file counts, and of a job with no file (e.g. `REMOVE_BLAST`) only the
+                type on a file counts, and a job with no file counts only if it is the
                 latest of its type. So re-running a job, deleting a failed `orthology.tsv`, or
                 uploading a corrected bundle clears an earlier failure.
                 - `DRAFT` — no jobs exist.
@@ -194,9 +194,7 @@ components:
         - GENOMIC.FNA:SETUP_BLAST
         - PROTEIN.FAA:SETUP_BLAST
         - RNA.FNA:SETUP_BLAST
-        - GENOMIC.FNA:REMOVE_BLAST
-        - PROTEIN.FAA:REMOVE_BLAST
-        - RNA.FNA:REMOVE_BLAST
+        - BLAST:PUBLISH
         - GENOMIC.FNA:SETUP_JBROWSE2
         - GENOMIC.GFF:SETUP_JBROWSE2
         - DSRNA.CSV
@@ -204,7 +202,6 @@ components:
         - JBROWSE.TRACK:DELETE
         - ORTHOLOGY.BUNDLE
         - JBROWSE.TRACK.BUNDLE
-        - BLAST:RESTART
       description: |
         Identifies which file type and pipeline the job processes.
         - `GENOMIC.GFF` — parse genomic feature annotations (GFF3).
@@ -214,19 +211,16 @@ components:
         - `ORTHOLOGY.TSV` — parse orthology group mappings.
         - `ORTHOLOGY.TSV:DELETE` — delete orthology TSV file (async).
         - `SPECIES.SYNONYM` — parse a species-specific FB synonym file and index gene synonyms.
-        - `GENOMIC.FNA:SETUP_BLAST` — build genome BLAST database.
-        - `PROTEIN.FAA:SETUP_BLAST` — build protein BLAST database.
-        - `RNA.FNA:SETUP_BLAST` — build RNA BLAST database.
-        - `GENOMIC.FNA:REMOVE_BLAST` — remove a stale genome BLAST database left by a previous version that released without a `genomic.fna` file.
-        - `PROTEIN.FAA:REMOVE_BLAST` — remove a stale protein BLAST database left by a previous version that released without a `protein.faa` file.
-        - `RNA.FNA:REMOVE_BLAST` — remove a stale RNA BLAST database left by a previous version that released without a `rna.fna` file.
+        - `GENOMIC.FNA:SETUP_BLAST` — build genome BLAST database from an uploaded `genomic.fna`.
+        - `PROTEIN.FAA:SETUP_BLAST` — build protein BLAST database from an uploaded `protein.faa`.
+        - `RNA.FNA:SETUP_BLAST` — build RNA BLAST database from an uploaded `rna.fna`.
+        - `BLAST:PUBLISH` — publish a built database into the BLAST container's in-memory database list; linked to the triggering upload file. Failed publishes mark that file's jobs/status as ERROR.
         - `GENOMIC.FNA:SETUP_JBROWSE2` — register the genome assembly in JBrowse2.
         - `GENOMIC.GFF:SETUP_JBROWSE2` — add the annotation track, rebuild the JBrowse2 text index, and select the annotation track in the assembly default session.
         - `DSRNA.CSV` — parse dsRNA CSV and index silencing sequences.
         - `JBROWSE.TRACK` — register an uploaded track file in JBrowse2 (`jbrowse add-track`).
         - `JBROWSE.TRACK:DELETE` — remove a JBrowse2 track (its config entry, its default-session entry and the data files copied into JBrowse2) and soft-delete the upload record.
         - `ORTHOLOGY.BUNDLE` — validate and extract an `orthology.bundle` archive into independent `orthology.tsv` upload files, enqueueing one `ORTHOLOGY.TSV` job per file. Fails without creating anything if the archive or manifest is invalid, listing every problem. On success, `resultMetadata` is `{"fileIds": [...], "jobIds": [...]}`.
-        - `BLAST:RESTART` — restart the BLAST server, so it stops serving the databases of an assembly deleted from the default version. Version-scoped, with no assembly or file.
         - `JBROWSE.TRACK.BUNDLE` — validate and extract a `jbrowse.track.bundle` archive into independent `jbrowse.track` upload files of one assembly, enqueueing one `JBROWSE.TRACK` job per file. Same all-or-nothing rules as `ORTHOLOGY.BUNDLE`.
 
     JobSummary:
@@ -1806,7 +1800,7 @@ paths:
         - Upload file records are hard-deleted from the database and their files are removed from disk.
         - All jobs for the version are deleted.
         - All Elasticsearch indexes for the version are deleted (`genomiclocation`, `sequence`, `orthology`, `synonym`).
-        - The BLAST databases of its assemblies are removed (a release that failed part-way can leave some).
+        - The BLAST databases of its assemblies are removed and unpublished from the BLAST container's in-memory list (best-effort).
 
         **Preconditions** (returns 422 if not met):
         - The version must not be the current default version.
@@ -1869,34 +1863,18 @@ paths:
       operationId: releaseVersion
       tags: [Versions]
       description: |
-        For every Assembly Version (species) in this Database Version, enqueues
-        `GENOMIC.FNA:SETUP_BLAST`, `PROTEIN.FAA:SETUP_BLAST`, and `RNA.FNA:SETUP_BLAST` jobs
-        for that assembly's latest completed file of each type. No file type is required:
-        if an assembly has no completed upload of a type, a `GENOMIC.FNA:REMOVE_BLAST` /
-        `PROTEIN.FAA:REMOVE_BLAST` / `RNA.FNA:REMOVE_BLAST` job is enqueued instead, so a
-        BLAST database built by a previous release isn't left stale and served under this
-        version. Once every enqueued blast job across every assembly succeeds, the version
-        is automatically promoted to the default, the BLAST container is restarted, and
-        every assembly's JBrowse2 view is promoted to the front of the default session
-        (older versions' assemblies remain available but no longer take priority).
-
-        Blast jobs are re-enqueued on every release call, even if this version was already
-        fully released before — releasing this version again (e.g. to switch the active
-        default back to it after a different version was released) always rebuilds its
-        BLAST databases from this version's own files. Only a job that's still in-flight
-        (`PENDING`/`RUNNING`) for a given assembly is skipped, to avoid enqueuing a
-        duplicate from a repeated request.
-
-        BLAST databases are built per assembly (one set per species), so every assembly in
-        the default version is searchable at once. When a different version was previously
-        the default, its now-superseded BLAST databases are removed on promotion.
+        Sets this version as the app's default version after validating the
+        current files' jobs are all DONE. All per-file side effects — BLAST
+        database build/publish and JBrowse2 setup — happen when each file is
+        uploaded and processed, so release no longer enqueues jobs or waits for
+        BLAST jobs to finish after the switch.
 
         **Preconditions** (returns 422 if not met):
         - This Database Version must have at least one Assembly Version.
         - All jobs generated from the latest completed file of every uploaded type, for
           every assembly and for the shared `orthology.tsv` (if any), must be in `DONE` state.
 
-        If a non-failed blast job already exists for a given assembly/type it is skipped (idempotent per assembly and type).
+        Also promotes every assembly's JBrowse2 view in the default session (best-effort).
       parameters:
         - name: name
           in: path
@@ -1906,7 +1884,7 @@ paths:
           description: Version name (e.g. `dmel_r6.54`).
       responses:
         '200':
-          description: Blast jobs enqueued. Returns the version and the newly created jobs.
+          description: Default version updated. Returns the version; `jobs` is always empty.
           content:
             application/json:
               schema:
@@ -1920,7 +1898,7 @@ paths:
                         properties:
                           jobs:
                             type: array
-                            description: Blast jobs created by this release call. Empty if all blast jobs already existed.
+                            description: Always empty; release no longer enqueues jobs.
                             items:
                               $ref: '#/components/schemas/JobSummary'
                   requestId:
@@ -2379,9 +2357,9 @@ paths:
 
         Also removes that species' Elasticsearch indices (genomic, sequence, synonym,
         dsrna — never orthology), its JBrowse2 assembly and tracks, and its BLAST
-        databases. If the assembly is in the default version, whose databases are being
-        served, a `BLAST:RESTART` job is enqueued so a worker restarts the BLAST server. These
-        cleanups are best-effort: a failure is logged but does not fail the request.
+        databases. Removed BLAST database entries are also unpublished from the BLAST
+        container's in-memory list (best-effort; no job is enqueued). These cleanups are
+        best-effort: a failure is logged but does not fail the request.
 
         **Preconditions** (returns 422 if not met):
         - The assembly must have no active (PENDING or RUNNING) jobs.
@@ -2912,10 +2890,10 @@ paths:
         '409':
           description: |
             A job is still pending or running on one of the target assembly's files of this
-            type, whatever the job's type: the file's processing, a job chained from it (e.g.
-            `GENOMIC.FNA:SETUP_JBROWSE2`, a GFF's `SPECIES.SYNONYM`), or a release's BLAST
-            setup reading it. `jbrowse.track`, `orthology.tsv`, `species.synonym` and the
-            bundle types are exempt and may upload concurrently.
+            type, whatever the job's type: the file's processing, or a job chained from it
+            (e.g. `GENOMIC.FNA:SETUP_JBROWSE2`, a GFF's `SPECIES.SYNONYM`).
+            `jbrowse.track`, `orthology.tsv`, `species.synonym` and the bundle types are
+            exempt and may upload concurrently.
 
             Or the file name is already stored and this upload may not replace it (see "File
             names" above), or a bundle of that name is still being processed.

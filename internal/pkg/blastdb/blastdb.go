@@ -10,6 +10,16 @@ import (
 	"path/filepath"
 )
 
+// DatabaseNamesForAssembly returns the base names of every BLAST database an
+// assembly can have, e.g. ["v2a4-genome", "v2a4-protein", "v2a4-rna"].
+func DatabaseNamesForAssembly(assemblyID string) []string {
+	return []string{
+		assemblyID + "-genome",
+		assemblyID + "-protein",
+		assemblyID + "-rna",
+	}
+}
+
 // RemoveAssembly removes every BLAST database file of one assembly and returns
 // how many it removed. The "-" after the AssemblyID keeps "v1a7" from
 // matching "v1a70".

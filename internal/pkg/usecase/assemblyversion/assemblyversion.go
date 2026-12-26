@@ -2,7 +2,6 @@ package assemblyversion
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +17,6 @@ import (
 	"github.com/EMOBase/emobase-genomics/internal/pkg/auth"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/blastdb"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
-	"github.com/EMOBase/emobase-genomics/internal/pkg/jobpayload"
 	ucversion "github.com/EMOBase/emobase-genomics/internal/pkg/usecase/version"
 	"github.com/rs/zerolog/log"
 )
@@ -104,12 +102,13 @@ type UseCase struct {
 	uploadFileRepo      IUploadFileRepository
 	esRepo              IESRepository
 	appSettingsRepo     IAppSettingsRepository
+	blastClient         IBlastDatabaseClient
 	uploadDir           string
 	blastDBPath         string
 }
 
-func New(versionRepo IVersionRepository, assemblyVersionRepo IAssemblyVersionRepository, jobRepo IJobRepository, uploadFileRepo IUploadFileRepository, esRepo IESRepository, appSettingsRepo IAppSettingsRepository, uploadDir, blastDBPath string) *UseCase {
-	return &UseCase{
+func New(versionRepo IVersionRepository, assemblyVersionRepo IAssemblyVersionRepository, jobRepo IJobRepository, uploadFileRepo IUploadFileRepository, esRepo IESRepository, appSettingsRepo IAppSettingsRepository, uploadDir, blastDBPath string, blastClients ...IBlastDatabaseClient) *UseCase {
+	uc := &UseCase{
 		versionRepo:         versionRepo,
 		assemblyVersionRepo: assemblyVersionRepo,
 		jobRepo:             jobRepo,
@@ -119,6 +118,10 @@ func New(versionRepo IVersionRepository, assemblyVersionRepo IAssemblyVersionRep
 		uploadDir:           uploadDir,
 		blastDBPath:         blastDBPath,
 	}
+	if len(blastClients) > 0 {
+		uc.blastClient = blastClients[0]
+	}
+	return uc
 }
 
 // CreateAssemblyVersion creates an assembly for a species within a Database Version.
@@ -464,52 +467,26 @@ func (uc *UseCase) DeleteAssemblyVersion(ctx context.Context, versionName string
 		log.Ctx(ctx).Warn().Err(err).Str("path", assemblyDir).Msg("failed to remove assembly version directory during delete")
 	}
 
-	uc.removeBlastDatabases(ctx, v, asm)
+	uc.removeBlastDatabases(ctx, asm)
 	return nil
 }
 
-// removeBlastDatabases removes a deleted assembly's BLAST databases. The blast
-// container's version_filter.rb drops databases whose files are gone, so the
-// picker stops offering them without a restart. For the default version we
-// still enqueue a BLAST:RESTART job (only a worker has the Docker socket) as a
-// belt-and-braces measure, since that is the version most searches run
-// against. Failures are logged: the assembly is already deleted.
-func (uc *UseCase) removeBlastDatabases(ctx context.Context, v *entity.Version, asm *entity.AssemblyVersion) {
+// removeBlastDatabases removes a deleted assembly's BLAST databases and asks
+// the BLAST container to drop their in-memory entries. The HTTP cleanup is
+// best-effort: version_filter.rb's present? check already hides databases whose
+// files are gone, and the assembly is already deleted.
+func (uc *UseCase) removeBlastDatabases(ctx context.Context, asm *entity.AssemblyVersion) {
 	logger := log.Ctx(ctx).With().Str("assemblyID", asm.AssemblyID()).Logger()
 	removed, err := blastdb.RemoveAssembly(uc.blastDBPath, asm.AssemblyID())
 	if err != nil {
 		logger.Warn().Err(err).Msg("failed to remove BLAST databases during assembly version delete")
 	}
-	if removed == 0 {
+	if removed == 0 || uc.blastClient == nil {
 		return
 	}
-
-	defaultID, err := uc.appSettingsRepo.GetDefaultVersionID(ctx)
-	if err != nil {
-		logger.Warn().Err(err).Msg("failed to read default version; BLAST not restarted after removing databases")
-		return
-	}
-	if defaultID == nil || *defaultID != v.ID {
-		return
-	}
-
-	raw, err := json.Marshal(jobpayload.RestartBlastPayload{RemovedAssemblyID: asm.AssemblyID()})
-	if err != nil {
-		logger.Warn().Err(err).Msg("failed to marshal BLAST restart payload")
-		return
-	}
-	payload := json.RawMessage(raw)
-	now := time.Now().UTC()
-	job := &entity.Job{
-		VersionID:   v.ID,
-		Type:        entity.JobTypeBlastRestart,
-		Description: entity.JobDescriptions[entity.JobTypeBlastRestart],
-		Payload:     &payload,
-		Status:      entity.JobStatusPending,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-	}
-	if err := uc.jobRepo.Create(ctx, job); err != nil {
-		logger.Warn().Err(err).Msg("failed to enqueue BLAST restart; it keeps serving the deleted assembly until its next restart")
+	unpublishCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := uc.blastClient.Unpublish(unpublishCtx, blastdb.DatabaseNamesForAssembly(asm.AssemblyID())...); err != nil {
+		logger.Warn().Err(err).Msg("failed to unpublish BLAST databases during assembly version delete")
 	}
 }
