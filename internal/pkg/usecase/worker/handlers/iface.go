@@ -40,3 +40,10 @@ type IAssemblyVersionRepository interface {
 	ListByVersionID(ctx context.Context, versionID uint64) ([]entity.AssemblyVersion, error)
 	FindByID(ctx context.Context, id uint64) (*entity.AssemblyVersion, error)
 }
+
+// IBlastDatabaseClient updates SequenceServer's in-memory database list inside
+// the BLAST container without restarting it.
+type IBlastDatabaseClient interface {
+	Publish(ctx context.Context, name string) error
+	Unpublish(ctx context.Context, names ...string) error
+}

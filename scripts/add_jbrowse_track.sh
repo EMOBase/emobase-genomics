@@ -8,9 +8,10 @@ TRACK_ID="$4"
 CATEGORY="${5:-}"
 SELECT_IN_DEFAULT_SESSION="${6:-false}"
 TEXT_INDEX="${7:-false}"
+TRACK_DESCRIPTION="${8:-}"
 
 if [ -z "$TRACK_GZ" ] || [ -z "$TRACK_NAME" ] || [ -z "$ASSEMBLY_NAME" ] || [ -z "$TRACK_ID" ]; then
-  echo "Usage: $0 <track.gz> <track_name> <assembly_name> <track_id> [category] [select_in_default_session] [text_index]" >&2
+  echo "Usage: $0 <track.gz> <track_name> <assembly_name> <track_id> [category] [select_in_default_session] [text_index] [description]" >&2
   exit 1
 fi
 
@@ -60,6 +61,10 @@ CATEGORY_ARG=()
 if [ -n "$CATEGORY" ]; then
   CATEGORY_ARG=(--category "$CATEGORY")
 fi
+DESCRIPTION_ARG=()
+if [ -n "$TRACK_DESCRIPTION" ]; then
+  DESCRIPTION_ARG=(--description "$TRACK_DESCRIPTION")
+fi
 jbrowse add-track "$TRACK_FILE" \
   --name "$TRACK_NAME" \
   --assemblyNames "$ASSEMBLY_NAME" \
@@ -67,7 +72,8 @@ jbrowse add-track "$TRACK_FILE" \
   --load copy \
   --out "$DATA_DIR" \
   --force \
-  "${CATEGORY_ARG[@]}"
+  "${CATEGORY_ARG[@]}" \
+  "${DESCRIPTION_ARG[@]}"
 
 echo "JBrowse2 track added successfully."
 

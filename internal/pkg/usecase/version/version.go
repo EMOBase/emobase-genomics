@@ -11,13 +11,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/auth"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/blastdb"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/indexname"
-	"github.com/EMOBase/emobase-genomics/internal/pkg/jobpayload"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/jbrowse2"
 	"github.com/rs/zerolog/log"
 )
 
@@ -192,21 +193,28 @@ type UseCase struct {
 	uploadFileRepo      IUploadFileRepository
 	assemblyVersionRepo IAssemblyVersionRepository
 	esRepo              IVersionESRepository
+	blastClient         IBlastDatabaseClient
+	viewPromoter        jbrowse2.ViewPromoter
 	uploadDir           string
 	blastDBPath         string
 }
 
-func New(versionRepo IVersionRepository, appSettingsRepo IAppSettingsRepository, jobRepo IJobRepository, uploadFileRepo IUploadFileRepository, assemblyVersionRepo IAssemblyVersionRepository, esRepo IVersionESRepository, uploadDir, blastDBPath string) *UseCase {
-	return &UseCase{
+func New(versionRepo IVersionRepository, appSettingsRepo IAppSettingsRepository, jobRepo IJobRepository, uploadFileRepo IUploadFileRepository, assemblyVersionRepo IAssemblyVersionRepository, esRepo IVersionESRepository, uploadDir, blastDBPath string, blastClients ...IBlastDatabaseClient) *UseCase {
+	uc := &UseCase{
 		versionRepo:         versionRepo,
 		appSettingsRepo:     appSettingsRepo,
 		jobRepo:             jobRepo,
 		uploadFileRepo:      uploadFileRepo,
 		assemblyVersionRepo: assemblyVersionRepo,
 		esRepo:              esRepo,
+		viewPromoter:        jbrowse2.DefaultViewPromoter{},
 		uploadDir:           uploadDir,
 		blastDBPath:         blastDBPath,
 	}
+	if len(blastClients) > 0 {
+		uc.blastClient = blastClients[0]
+	}
+	return uc
 }
 
 // ListVersions returns a page of versions, newest first. A non-empty
@@ -655,18 +663,12 @@ type ReleaseResult struct {
 	Jobs []JobSummary `json:"jobs"`
 }
 
-// ReleaseVersion enqueues SETUP_BLAST jobs for genomic.fna, protein.faa, and
-// rna.fna using the latest completed upload file of each type. Once all three
-// blast jobs succeed the worker sets the default version and restarts the blast
-// container.
-// ReleaseVersion enqueues, for every Assembly Version under the Database
-// Version, SETUP_BLAST jobs for genomic.fna, protein.faa, and rna.fna using
-// the latest completed upload file of each type per assembly — or a
-// REMOVE_BLAST job for a type the assembly has no file of, since no file type
-// is required. Once all of a version's blast jobs succeed
-// the worker sets the default version and restarts the blast container. The
-// Database Version's shared orthology.tsv (not owned by any assembly) must
-// also have its jobs complete before release.
+// ReleaseVersion sets the version as the default after checking that its
+// current files are ready: every assembly's current completed files and the
+// Database Version's shared files must have all their jobs DONE. It enqueues
+// no jobs; it sets app_settings and writes .default-version, then best-effort
+// promotes the version's assemblies in JBrowse2. BLAST databases are built and
+// published per upload.
 func (uc *UseCase) ReleaseVersion(ctx context.Context, name string) (*ReleaseResult, error) {
 	v, err := uc.versionRepo.FindByName(ctx, name)
 	if err != nil {
@@ -704,32 +706,13 @@ func (uc *UseCase) ReleaseVersion(ctx context.Context, name string) (*ReleaseRes
 		}
 	}
 
-	type blastSpec struct {
-		fileType      string
-		setupJobType  string
-		removeJobType string
-	}
-	specs := []blastSpec{
-		{entity.FileTypeGenomicFNA, entity.JobTypeGenomicFNASetupBlast, entity.JobTypeGenomicFNARemoveBlast},
-		{entity.FileTypeProteinFAA, entity.JobTypeProteinFAASetupBlast, entity.JobTypeProteinFAARemoveBlast},
-		{entity.FileTypeRNAFNA, entity.JobTypeRNAFNASetupBlast, entity.JobTypeRNAFNARemoveBlast},
-	}
-
-	var createdJobs []JobSummary
+	// All jobs of every current file must be DONE, including each of an
+	// assembly's many jbrowse.track and species.synonym files.
 	for _, asm := range assemblies {
 		files, err := uc.uploadFileRepo.ListCurrentCompletedByAssemblyVersionID(ctx, asm.ID)
 		if err != nil {
 			return nil, err
 		}
-
-		// Only read for the BLAST types below, which keep one file per assembly.
-		latestByType := make(map[string]*entity.UploadFile, len(files))
-		for i := range files {
-			latestByType[files[i].FileType] = &files[i]
-		}
-
-		// All jobs of every current file must be DONE, including each of an
-		// assembly's many jbrowse.track and species.synonym files.
 		for _, f := range files {
 			// TODO: seems like a N+1 query problem. Can we batch this?
 			hasNonDone, err := uc.jobRepo.HasNonDoneJobsForFile(ctx, f.ID)
@@ -740,110 +723,50 @@ func (uc *UseCase) ReleaseVersion(ctx context.Context, name string) (*ReleaseRes
 				return nil, fmt.Errorf("%w: %s (species %s)", ErrFileJobsNotComplete, f.FileType, asm.SpeciesCode)
 			}
 		}
+	}
 
-		for _, spec := range specs {
-			latestFile := latestByType[spec.fileType]
+	if err := uc.appSettingsRepo.SetDefaultVersion(ctx, v.ID); err != nil {
+		return nil, err
+	}
+	writeDefaultVersionMarker(ctx, uc.blastDBPath, v.ID)
 
-			if latestFile == nil {
-				// This assembly has no file of this type. If it was ever built
-				// (e.g. by a previous release of this assembly), the on-disk
-				// database would otherwise be left stale and keep being served
-				// too — enqueue a job to remove it instead.
-				j, err := uc.enqueueRemoveBlastJob(ctx, v.ID, asm.ID, v.Name, spec.removeJobType)
-				if err != nil {
-					return nil, err
-				}
-				if j != nil {
-					createdJobs = append(createdJobs, toJobSummary(*j))
-				}
-				continue
+	if uc.viewPromoter != nil {
+		for _, asm := range assemblies {
+			if err := uc.viewPromoter.SetDefaultView(ctx, asm.AssemblyID()); err != nil {
+				log.Ctx(ctx).Warn().Err(err).
+					Str("version", v.Name).
+					Str("assemblyID", asm.AssemblyID()).
+					Msg("failed to promote JBrowse2 default view")
 			}
-
-			// TODO: seems like a N+1 query problem. Can we batch this?
-			// Only skip if one is already in flight (guards against a
-			// double-clicked release) — a past DONE job must not block a fresh
-			// one, since BLAST DB paths are global and re-releasing this version
-			// (e.g. after a different version's release overwrote them) needs to
-			// rebuild them from this version's own files again.
-			inFlight, err := uc.jobRepo.HasActiveJobOfTypeForAssemblyVersion(ctx, asm.ID, spec.setupJobType)
-			if err != nil {
-				return nil, err
-			}
-			if inFlight {
-				continue
-			}
-
-			rawPayload, err := json.Marshal(jobpayload.SetupBlastPayload{
-				FilePath:          latestFile.FilePath,
-				VersionID:         v.ID,
-				AssemblyVersionID: asm.ID,
-				AssemblyName:      asm.Name,
-				VersionName:       v.Name,
-			})
-			if err != nil {
-				return nil, err
-			}
-			rp := json.RawMessage(rawPayload)
-			now := time.Now().UTC()
-			assemblyID := asm.ID
-			j := &entity.Job{
-				VersionID:         v.ID,
-				AssemblyVersionID: &assemblyID,
-				FileID:            &latestFile.ID,
-				Type:              spec.setupJobType,
-				Description:       entity.JobDescriptions[spec.setupJobType],
-				Payload:           &rp,
-				Status:            entity.JobStatusPending,
-				CreatedAt:         now,
-				UpdatedAt:         now,
-			}
-			if err := uc.jobRepo.Create(ctx, j); err != nil {
-				return nil, err
-			}
-			createdJobs = append(createdJobs, toJobSummary(*j))
 		}
 	}
 
-	return &ReleaseResult{Version: *v, Jobs: createdJobs}, nil
+	return &ReleaseResult{Version: *v, Jobs: []JobSummary{}}, nil
 }
 
-// enqueueRemoveBlastJob enqueues a job to remove a BLAST database for a file
-// type this assembly doesn't have, unless one is already in flight for this
-// assembly (mirroring the in-flight-only dedup check for SETUP_BLAST jobs
-// above — a past DONE job must not block a fresh one, for the same reason).
-func (uc *UseCase) enqueueRemoveBlastJob(ctx context.Context, versionID, assemblyVersionID uint64, versionName string, removeJobType string) (*entity.Job, error) {
-	inFlight, err := uc.jobRepo.HasActiveJobOfTypeForAssemblyVersion(ctx, assemblyVersionID, removeJobType)
-	if err != nil {
-		return nil, err
-	}
-	if inFlight {
-		return nil, nil
-	}
+// defaultVersionMarker is read by the blast container's version_filter.rb when
+// a request carries neither ?version= nor a valid version cookie — e.g. the
+// portal's own /blast/ URL, which has no Astro page to resolve a version.
+const defaultVersionMarker = ".default-version"
 
-	rawPayload, err := json.Marshal(jobpayload.RemoveBlastPayload{
-		VersionID:         versionID,
-		AssemblyVersionID: assemblyVersionID,
-		VersionName:       versionName,
-	})
-	if err != nil {
-		return nil, err
+// writeDefaultVersionMarker records the current default Database Version beside
+// the BLAST databases, atomically so SequenceServer never reads a half-written
+// value. A failure is not fatal: the container then falls back to listing every
+// retained version.
+func writeDefaultVersionMarker(ctx context.Context, blastDBPath string, versionID uint64) {
+	if blastDBPath == "" {
+		return
 	}
-	rp := json.RawMessage(rawPayload)
-	now := time.Now().UTC()
-	j := &entity.Job{
-		VersionID:         versionID,
-		AssemblyVersionID: &assemblyVersionID,
-		Type:              removeJobType,
-		Description:       entity.JobDescriptions[removeJobType],
-		Payload:           &rp,
-		Status:            entity.JobStatusPending,
-		CreatedAt:         now,
-		UpdatedAt:         now,
+	marker := filepath.Join(blastDBPath, defaultVersionMarker)
+	tmp := marker + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strconv.FormatUint(versionID, 10)+"\n"), 0o644); err != nil {
+		log.Ctx(ctx).Warn().Err(err).Str("path", tmp).Msg("failed to write default BLAST version marker")
+		return
 	}
-	if err := uc.jobRepo.Create(ctx, j); err != nil {
-		return nil, err
+	if err := os.Rename(tmp, marker); err != nil {
+		_ = os.Remove(tmp)
+		log.Ctx(ctx).Warn().Err(err).Str("path", marker).Msg("failed to move default BLAST version marker into place")
 	}
-	return j, nil
 }
 
 // versionNamePattern keeps a version name one path segment, never "." or
@@ -955,8 +878,20 @@ func (uc *UseCase) DeleteVersion(ctx context.Context, name string) error {
 		log.Ctx(ctx).Warn().Err(err).Str("path", versionDir).Msg("failed to remove version directory during version delete")
 	}
 
-	if _, err := blastdb.RemoveVersion(uc.blastDBPath, v.ID); err != nil {
+	removed, err := blastdb.RemoveVersion(uc.blastDBPath, v.ID)
+	if err != nil {
 		log.Ctx(ctx).Warn().Err(err).Str("version", v.Name).Msg("failed to remove BLAST databases during version delete")
+	}
+	if removed > 0 && uc.blastClient != nil {
+		var names []string
+		for _, asm := range assemblies {
+			names = append(names, blastdb.DatabaseNamesForAssembly(asm.AssemblyID())...)
+		}
+		unpublishCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := uc.blastClient.Unpublish(unpublishCtx, names...); err != nil {
+			log.Ctx(ctx).Warn().Err(err).Str("version", v.Name).Msg("failed to unpublish BLAST databases during version delete")
+		}
 	}
 
 	if err := uc.esRepo.DeleteIndexesByVersion(ctx, v.Name, v.ID); err != nil {

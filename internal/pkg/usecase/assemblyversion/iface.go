@@ -40,6 +40,12 @@ type IAppSettingsRepository interface {
 	GetDefaultVersionID(ctx context.Context) (*uint64, error)
 }
 
+// IBlastDatabaseClient removes deleted assemblies' database entries from
+// SequenceServer's in-memory database list.
+type IBlastDatabaseClient interface {
+	Unpublish(ctx context.Context, names ...string) error
+}
+
 // IESRepository cleans up one assembly's ES indexes on delete, across the 4
 // assembly-scoped types (orthology is shared and never touched by this).
 type IESRepository interface {

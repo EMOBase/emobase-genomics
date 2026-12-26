@@ -31,6 +31,41 @@ func rawBundleJob(id uint64, jobIDs []uint64, status entity.JobStatus) entity.Jo
 	}
 }
 
+func rawGFFSetupJob(status entity.JobStatus) entity.Job {
+	return entity.Job{Type: entity.JobTypeGenomicGFFSetupJBrowse2, Status: status}
+}
+
+// The upload-time reorder runs only after every track/annotation job for the
+// assembly is DONE; ignored job types and failed jobs do not block it.
+func TestShouldReorderTracks(t *testing.T) {
+	cases := map[string]struct {
+		jobs []entity.Job
+		want bool
+	}{
+		"no jobs":           {jobs: nil, want: false},
+		"done track":        {jobs: []entity.Job{rawTrackJob(1, "f1", entity.JobStatusDone)}, want: true},
+		"done gff setup":    {jobs: []entity.Job{rawGFFSetupJob(entity.JobStatusDone)}, want: true},
+		"pending track":     {jobs: []entity.Job{rawTrackJob(1, "f1", entity.JobStatusDone), rawTrackJob(2, "f2", entity.JobStatusPending)}, want: false},
+		"running gff setup": {jobs: []entity.Job{rawTrackJob(1, "f1", entity.JobStatusDone), rawGFFSetupJob(entity.JobStatusRunning)}, want: false},
+		"only failed track": {jobs: []entity.Job{rawTrackJob(1, "f1", entity.JobStatusFailed)}, want: false},
+		"failed does not block": {
+			jobs: []entity.Job{rawTrackJob(1, "f1", entity.JobStatusDone), rawTrackJob(2, "f2", entity.JobStatusFailed)},
+			want: true,
+		},
+		"unrelated active job ignored": {
+			jobs: []entity.Job{rawTrackJob(1, "f1", entity.JobStatusDone), rawBundleJob(2, nil, entity.JobStatusPending)},
+			want: true,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := shouldReorderTracks(tc.jobs); got != tc.want {
+				t.Errorf("shouldReorderTracks() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // Bundles expand in manifest order (their result_metadata.jobIds), standalone
 // single uploads keep upload order, child jobs are not repeated, and the
 // annotation track created from genomic.gff is always first.

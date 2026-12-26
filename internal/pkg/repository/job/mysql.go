@@ -250,9 +250,7 @@ func (r *MySQLRepository) HasActiveJobOfTypeForAssemblyVersion(ctx context.Conte
 
 // HasActiveJobForFileTypeInAssemblyVersion reports whether a PENDING or
 // RUNNING job of any type works on one of the Assembly Version's files of
-// fileType: the file's processing job, the jobs chained from it (a GFF's
-// synonym and JBrowse2 jobs, an FNA's JBrowse2 setup), or a release's BLAST
-// setup reading it.
+// fileType: the file's processing job or the jobs chained from it.
 func (r *MySQLRepository) HasActiveJobForFileTypeInAssemblyVersion(ctx context.Context, assemblyVersionID uint64, fileType string) (bool, error) {
 	var count int
 	err := r.db.QueryRowContext(ctx,
@@ -288,8 +286,8 @@ func (r *MySQLRepository) HasActiveJobOfTypeForFile(ctx context.Context, fileID 
 // cleared: jobs of the latest file of each entity.LatestFileTypes type and of
 // every file of the other types (deleting a failed one clears it), and of
 // those only the latest attempt per file and job type (a re-run replaces an
-// earlier failure). A job with no file (e.g. REMOVE_BLAST) counts only if it is
-// the latest of its type.
+// earlier failure). A job with no file counts only if it is the latest of its
+// type.
 func (r *MySQLRepository) StatusCountsByAssemblyVersionID(ctx context.Context, assemblyVersionID uint64) (entity.JobStatusCounts, error) {
 	args := []any{entity.JobStatusRunning, entity.JobStatusFailed, entity.JobStatusDone, assemblyVersionID, assemblyVersionID}
 	for _, t := range entity.LatestFileTypes {
@@ -442,12 +440,8 @@ func (r *MySQLRepository) FindDoneByAssemblyVersionAndTypes(ctx context.Context,
 }
 
 // HasInFlightJobOfType returns true if a PENDING or RUNNING job of the given
-// type exists for the version. Used to prevent duplicate concurrent
-// enqueuing (e.g. a double-clicked release) — deliberately ignores DONE jobs
-// so a version can be released again later (e.g. BLAST DB paths are global,
-// not per-version, so switching the active default back to an
-// already-released version must rebuild them from that version's files
-// again, not skip on the grounds that a same-typed job ran before).
+// type exists for the version. Used to prevent duplicate concurrent enqueuing
+// of version-scoped jobs.
 func (r *MySQLRepository) HasInFlightJobOfType(ctx context.Context, versionID uint64, jobType string) (bool, error) {
 	var count int
 	err := r.db.QueryRowContext(ctx,

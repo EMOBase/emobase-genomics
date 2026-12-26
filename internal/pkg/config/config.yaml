@@ -36,7 +36,7 @@ elasticsearch:
 
 blast:
   db_path: /db # directory where makeblastdb writes its output databases
-  container_name: emobase_genomics_blast # name of blast container to restart after new databases are created
+  databases_url: http://blast:4567/_emobase/databases # internal BLAST container database registry endpoint
 
 uploads:
   dir: ./public/uploads

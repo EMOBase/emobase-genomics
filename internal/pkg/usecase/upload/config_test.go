@@ -50,7 +50,7 @@ func TestManifestColumns_TrackBundleListsOptionalTextIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"fileName", "trackName", "category", "selectInDefaultSession", "textIndex"}
+	want := []string{"fileName", "trackName", "category", "description", "selectInDefaultSession", "textIndex"}
 	if !slices.Equal(cols, want) {
 		t.Errorf("columns = %v, want %v", cols, want)
 	}
