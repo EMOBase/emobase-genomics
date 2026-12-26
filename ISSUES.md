@@ -203,11 +203,7 @@ on 2026-11-01 (MySQL 8.0.46, Elasticsearch 8.17.4, JBrowse CLI 4.3.0): the statu
 replaced-file and version-name queries; the sequence and synonym cleanup on new and
 existing index mappings; the version, assembly and stale index deletes; and, end to end,
 single-file re-uploads (`rna.fna`, `genomic.gff`), track deletion, and deleting a version
-next to a same-prefix one. Not run live:
-
-- **BLAST publish/unpublish end to end through portal-deploy.** The `databases.rb`
-  registry endpoint was tested in an isolated SequenceServer container; uploading a
-  file through the full portal stack has not been exercised yet.
+next to a same-prefix one.
 
 ## Accepted decisions
 
