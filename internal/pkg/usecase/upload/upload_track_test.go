@@ -95,3 +95,28 @@ func TestTrackUpload_JobCarriesTextIndex(t *testing.T) {
 		t.Error("textIndex true was not carried into the job payload")
 	}
 }
+
+func TestTrackUpload_JobCarriesTrimmedDescription(t *testing.T) {
+	uc, jobs := newTestUseCase()
+	_, err := uc.enqueueProcessJob(context.Background(), "u1", tusd.MetaData{
+		"fileType":           entity.FileTypeJBrowseTrack,
+		"fileName":           "coverage.bw.gz",
+		"_versionID":         "1",
+		"_assemblyVersionID": "7",
+		"trackName":          "Coverage",
+		"description":        "  Read coverage from RNA-Seq  ",
+	}, "/uploads/v1/Tribolium/coverage.bw.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs.created) != 1 {
+		t.Fatalf("created %d jobs, want 1", len(jobs.created))
+	}
+	var p jobpayload.JBrowseTrackPayload
+	if err := json.Unmarshal(*jobs.created[0].Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Description != "Read coverage from RNA-Seq" {
+		t.Errorf("description = %q, want trimmed value", p.Description)
+	}
+}

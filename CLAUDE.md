@@ -50,8 +50,7 @@ docker compose up --build -d
 Services: `api`, two `worker-N` instances, `mysql`, `elasticsearch`, `nginx` (public
 entrypoint on :8000), `blast` (SequenceServer, BLAST database UI). `api` and `worker`
 share bind-mounted volumes for uploads (`./data/public/uploads`) and the JBrowse2 web
-root (`./data/jbrowse2`); workers additionally mount the Docker socket to restart the
-`blast` container after rebuilding BLAST databases.
+root (`./data/jbrowse2`).
 
 Config is YAML (`internal/pkg/config/config.yaml`) with env var overrides via Viper:
 `SECTION__FIELD` (double underscore), prefixed with `EMOBASE_GENOMICS` by default
@@ -138,9 +137,9 @@ assemblies becomes servable (see JBrowse2/BLAST below). Deleting a Version must 
 its assembly rows, both the whole-Version and per-assembly-scoped MySQL rows, ES indices
 (`esindex.DeleteIndexesByVersion` for the whole Version; `DeleteIndexesByAssemblyVersion`
 for one assembly), JBrowse2 data, and BLAST databases (`blastdb.RemoveVersion` /
-`RemoveAssembly`). An assembly may be deleted from the default Version: its databases are
-being served, so `DeleteAssemblyVersion` also enqueues a `BLAST:RESTART` job (Version-scoped,
-no assembly or file), since only workers can restart the `blast` container.
+`RemoveAssembly`). After removing BLAST files, both delete paths call the BLAST container's
+internal database registry (`DELETE /_emobase/databases`) best-effort to drop those entries
+from SequenceServer's in-memory collection; no BLAST job is enqueued.
 
 A Version can be **archived** (`POST /versions/:name/archive`, undone by `/unarchive`):
 `archived_at`/`archived_by` on `versions`, a flag kept apart from the computed status below.
@@ -218,32 +217,30 @@ Uploads use `tus` (resumable uploads) via `usecase/upload`, mounted at `/uploads
 5. Job types are all constants in `entity/job.go` (`JobType*`), each with a
    human-readable entry in `JobDescriptions`. `:DELETE` and `:SETUP_BLAST` /
    `:SETUP_JBROWSE2` suffixes denote job variants derived from a base file type, not
-   separate upload types. `BLAST:RESTART` belongs to no file type.
+   separate upload types. `BLAST:PUBLISH` belongs to no file type.
 6. `DeleteFile` (`DELETE /upload-files/:id`) enqueues the type's `:DELETE` job. For the
    single-file types that is `DeleteSingleFileHandler`, given one `DeleteStep` per thing the type
    builds (registered in `cmd/worker/worker.go`); it removes the file and then its record last, so
-   a requeued job can run again. If you make such a type build something new, add its step. Never
-   use a `*:REMOVE_BLAST` job to delete a file: it ends by making the version the default.
+   a requeued job can run again. If you make such a type build something new, add its step.
+   `DeleteBlastDatabase` removes the database files and best-effort unpublishes the entry from
+   SequenceServer's registry (`DELETE /_emobase/databases`); no release/restart job is involved.
    Only the current file can be deleted, and not while a job works on its type
    (`checkSingleFileDeletable`); a `genomic.fna` not while the assembly has a GFF or tracks, since
    nothing adds them back to a new JBrowse2 assembly. `racingDeleteConflict` refuses uploads that
    a pending delete would undo, at creation and again at finish.
 
-`ReleaseVersion` (`usecase/version/version.go`) is the other job-enqueuing entrypoint
-(besides upload completion): once per Assembly Version under the released Version, it
-builds BLAST databases for `genomic.fna`/`protein.faa`/`rna.fna` via `*_SETUP_BLAST`
-jobs. BLAST DB paths are **per-assembly, flat filenames** under one shared
-`blast.db_path` (`{blast.db_path}/{AssemblyID}-{genome,protein,rna}`, where `AssemblyID`
-is `entity.AssemblyVersion.AssemblyID()`) — every assembly under the default Version is
-simultaneously BLASTable, with no "chosen species" concept. No file type is required to
-release; an assembly that omits one (`genomic.fna`/`protein.faa`/`rna.fna`) enqueues a `*_REMOVE_BLAST` job for that
-assembly instead of silently leaving a previous release's database in place — see
-`handlers/blast_shared.go` for the shared `finalizeBlastRelease` logic (used by both
-`SetupBlastHandler` and `RemoveBlastHandler`) that waits for every setup/remove job of
-the Version to finish, then promotes it to default, removes the *previous* default
-Version's now-stale `{blast.db_path}/v{oldVersionID}a*` files (paths are no longer 3
-shared slots a re-release overwrites for free), restarts the `blast` container, and
-promotes every one of its assemblies' JBrowse2 views to the front (see below).
+Uploads own all BLAST side effects. `BLAST:PUBLISH` calls the BLAST container's internal
+database registry (`PUT /_emobase/databases/:name`) so SequenceServer loads or replaces
+one database entry in memory without a container restart. BLAST DB paths are
+**per-assembly, flat filenames** under one shared `blast.db_path`
+(`{blast.db_path}/{AssemblyID}-{genome,protein,rna}`, where `AssemblyID` is
+`entity.AssemblyVersion.AssemblyID()`) — every assembly under every Version is BLASTable,
+with no "chosen species" concept. BLAST DBs are built at upload time, not at release.
+`ReleaseVersion` (`usecase/version/version.go`) validates that the current files' jobs are
+`DONE` (at least one assembly, every assembly's current completed files, and the shared
+orthology files), then sets `app_settings.default_version_id`, writes `.default-version`
+and best-effort promotes every assembly of the version in JBrowse2; it enqueues no jobs.
+Version/assembly deletion removes files directly and unpublishes entries best-effort.
 
 **Bundles** upload many files of one child type at once: a `.tar.gz` or `.zip` archive holding the data
 files plus a `manifest.csv` (one row per file, one column per metadata field; header
@@ -280,13 +277,12 @@ its handler's `OnComplete` (see Elasticsearch conventions).
 
 ### JBrowse2 and BLAST integration
 
-Workers shell out to the `jbrowse` CLI and scripts in `scripts/` (`setup_jbrowse2_fna.sh`,
+Workers and the API shell out to the `jbrowse` CLI and scripts in `scripts/` (`setup_jbrowse2_fna.sh`,
 `setup_jbrowse2_gff.sh`, `add_jbrowse_track.sh`, `delete_jbrowse_track.sh`,
-`delete_jbrowse_version.sh`, `set_default_jbrowse2_view.sh`, `setup_blast.sh`,
-`remove_blast.sh`) to mutate the
-JBrowse2 web root (`/web`, bind-mounted from `./data/jbrowse2`) and BLAST databases
-(`/db`, via `makeblastdb`, then restarting the `blast` container over the Docker
-socket). `config.json` under the JBrowse2 web root is mutated concurrently by
+`delete_jbrowse_version.sh`, `set_default_jbrowse2_view.sh`, `setup_blast.sh`) to mutate
+the JBrowse2 web root (`/web`, bind-mounted from `./data/jbrowse2`) and BLAST databases
+(`/db`, via `makeblastdb`). Track order is rebuilt by the JBrowse2 annotation/track upload jobs when they finish.
+`config.json` under the JBrowse2 web root is mutated concurrently by
 multiple workers/scripts — **all writers must flock `/web/data/.jbrowse-config.lock`**
 before touching it (a previously-fixed data-loss bug; see any script that writes
 `config.json` for the pattern). `jbrowse remove-track` only edits `config.json`: it leaves
@@ -318,16 +314,15 @@ view entry reflects "this is the currently active version" by itself, and old en
 are never removed just because a newer version is released (only explicit
 Version/Assembly-Version deletion, via `delete_jbrowse_version.sh` keyed by
 `AssemblyID`, removes one — deleting a whole Version loops that same single-assembly
-script once per assembly it had). To keep the app's default assemblies findable,
-`finalizeBlastRelease` (see above) calls `set_default_jbrowse2_view.sh` once per
-assembly under a newly-promoted-to-default version (in descending-`AssemblyID` order, so
-the final front-to-back order ends up ascending): each call moves that one assembly's
-view to the front of `defaultSession.views` (so JBrowse2 opens the lowest-`AssemblyID`
-one first with no explicit session — the raw JBrowse2 app served at `/jbrowse2/` via
-nginx has no query params to select a view otherwise) and prunes any views whose
-assembly no longer exists in `.assemblies`. It does not delete history — older
-versions'/assemblies' tracks remain and are still manually selectable via JBrowse2's own
-UI.
+script once per assembly it had). `set_default_jbrowse2_view.sh` moves one
+assembly's view to the front of `defaultSession.views` (so JBrowse2 opens it first with
+no explicit session) and prunes views for assemblies that no longer exist; it does not
+delete history. `/release` calls it best-effort for every assembly of the version becoming
+default; JBrowse2-affecting upload jobs (`GENOMIC.FNA:SETUP_JBROWSE2`,
+`GENOMIC.GFF:SETUP_JBROWSE2`, `JBROWSE.TRACK`) call it for their own assembly only when
+that assembly's version is currently the default. Order across assemblies is not
+significant (the portal JBrowse2 page is mainly for debugging). Track order is
+rebuilt once the assembly's annotation/track upload jobs finish, not at release.
 
 ### Elasticsearch conventions
 

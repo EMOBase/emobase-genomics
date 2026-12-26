@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/jbrowse2"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/jobpayload"
 	"github.com/rs/zerolog/log"
 )
@@ -22,11 +23,17 @@ const (
 // SetupFNAJBrowse2Handler runs the FNA JBrowse2 setup script to register the
 // genome assembly. On success it tries to enqueue the GFF setup job.
 type SetupFNAJBrowse2Handler struct {
-	jobRepo IJobRepository
+	jobRepo         IJobRepository
+	appSettingsRepo IAppSettingsRepository
+	viewPromoter    jbrowse2.ViewPromoter
 }
 
-func NewSetupFNAJBrowse2Handler(jobRepo IJobRepository) *SetupFNAJBrowse2Handler {
-	return &SetupFNAJBrowse2Handler{jobRepo: jobRepo}
+func NewSetupFNAJBrowse2Handler(jobRepo IJobRepository, appSettingsRepo IAppSettingsRepository, viewPromoter jbrowse2.ViewPromoter) *SetupFNAJBrowse2Handler {
+	return &SetupFNAJBrowse2Handler{
+		jobRepo:         jobRepo,
+		appSettingsRepo: appSettingsRepo,
+		viewPromoter:    viewPromoter,
+	}
 }
 
 func (h *SetupFNAJBrowse2Handler) Handle(ctx context.Context, job entity.Job) (json.RawMessage, error) {
@@ -63,6 +70,7 @@ func (h *SetupFNAJBrowse2Handler) OnComplete(ctx context.Context, job entity.Job
 	if err := tryEnqueueGFFSetupJBrowse2(ctx, h.jobRepo, job.VersionID, *job.AssemblyVersionID); err != nil {
 		log.Ctx(ctx).Warn().Err(err).Msgf("failed to enqueue %s after %s", entity.JobTypeGenomicGFFSetupJBrowse2, entity.JobTypeGenomicFNASetupJBrowse2)
 	}
+	promoteAssemblyViewIfDefault(ctx, h.appSettingsRepo, h.viewPromoter, job)
 	return nil
 }
 
@@ -70,10 +78,18 @@ func (h *SetupFNAJBrowse2Handler) OnComplete(ctx context.Context, job entity.Job
 // annotation track and rebuild the text index.
 type SetupGFFJBrowse2Handler struct {
 	assemblyVersionRepo IAssemblyVersionRepository
+	jobRepo             IJobRepository
+	appSettingsRepo     IAppSettingsRepository
+	viewPromoter        jbrowse2.ViewPromoter
 }
 
-func NewSetupGFFJBrowse2Handler(assemblyVersionRepo IAssemblyVersionRepository) *SetupGFFJBrowse2Handler {
-	return &SetupGFFJBrowse2Handler{assemblyVersionRepo: assemblyVersionRepo}
+func NewSetupGFFJBrowse2Handler(assemblyVersionRepo IAssemblyVersionRepository, jobRepo IJobRepository, appSettingsRepo IAppSettingsRepository, viewPromoter jbrowse2.ViewPromoter) *SetupGFFJBrowse2Handler {
+	return &SetupGFFJBrowse2Handler{
+		assemblyVersionRepo: assemblyVersionRepo,
+		jobRepo:             jobRepo,
+		appSettingsRepo:     appSettingsRepo,
+		viewPromoter:        viewPromoter,
+	}
 }
 
 func (h *SetupGFFJBrowse2Handler) Handle(ctx context.Context, job entity.Job) (json.RawMessage, error) {
@@ -115,6 +131,15 @@ func (h *SetupGFFJBrowse2Handler) Handle(ctx context.Context, job entity.Job) (j
 		Msgf("%s completed successfully", entity.JobTypeGenomicGFFSetupJBrowse2)
 
 	return nil, nil
+}
+
+// OnComplete promotes this assembly's JBrowse2 view when its version is the
+// current default and rebuilds the assembly's track order. Both are
+// best-effort; errors are logged, never returned.
+func (h *SetupGFFJBrowse2Handler) OnComplete(ctx context.Context, job entity.Job, _ json.RawMessage) error {
+	promoteAssemblyViewIfDefault(ctx, h.appSettingsRepo, h.viewPromoter, job)
+	reorderAssemblyTracksBestEffort(ctx, h.jobRepo, job)
+	return nil
 }
 
 // geneLinkBaseEscaper percent-encodes the characters that setup_jbrowse2_gff.sh

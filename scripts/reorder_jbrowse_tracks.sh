@@ -1,10 +1,10 @@
 #!/bin/bash
 # Reorder one assembly's tracks in /web/data/config.json from a JSON array of
-# track IDs on stdin. Used at release time to restore the manifest/upload
-# order: JBrowse2 defaults to no category/name sorting, so the order tracks
-# were appended in (job completion order) is the order the track selector
-# shows. The release worker rebuilds that order from the job rows and calls
-# this script.
+# track IDs on stdin. Called after a JBrowse2 annotation/track upload job
+# completes to restore the manifest/upload order: JBrowse2 defaults to no
+# category/name sorting, so the order tracks were appended in (job completion
+# order) is the order the track selector shows. The worker rebuilds that order
+# from the job rows and calls this script.
 #
 # Both config.json.tracks (track-selector order) and the matching
 # .defaultSession.views[].init.tracks (linear-view order) are rewritten, under
@@ -27,9 +27,10 @@ fi
 DATA_DIR=/web/data
 CONFIG="$DATA_DIR/config.json"
 
-# Same lock every script that writes config.json takes. Release has no track
-# jobs in flight for this version, but another version could be editing; give
-# it a bounded wait and skip (not fail the release) if it is stuck.
+# Same lock every script that writes config.json takes. The worker reorders
+# only once no other track/annotation job for this assembly is active, but
+# other assemblies or versions could be editing; give it a bounded wait and
+# skip (not fail the upload job) if it is stuck.
 exec 200>"$DATA_DIR/.jbrowse-config.lock"
 if ! flock -w 10 -x 200; then
   echo "Could not lock ${DATA_DIR}/.jbrowse-config.lock within 10s; skipping reorder for ${ASSEMBLY_NAME}." >&2

@@ -11,6 +11,7 @@ import (
 
 	pkgapi "github.com/EMOBase/emobase-genomics/internal/pkg/api"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/auth"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/blastclient"
 	configs "github.com/EMOBase/emobase-genomics/internal/pkg/config"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/database"
 	repoappsettings "github.com/EMOBase/emobase-genomics/internal/pkg/repository/appsettings"
@@ -55,13 +56,14 @@ func Action(ctx context.Context, cmd *cli.Command) error {
 
 	jobRepo := repojob.New(db)
 	appSettingsRepo := repoappsettings.New(db)
+	blastClient := blastclient.New(config.Blast.DatabasesURL)
 
 	versionRepo := repoversion.New(db)
 	uploadFileRepo := repouploadfile.New(db)
 	assemblyVersionRepo := repoassemblyversion.New(db)
 	esIndexRepo := esindex.New(esClient, config.Elasticsearch.IndexPrefix)
-	versionUC := ucversion.New(versionRepo, appSettingsRepo, jobRepo, uploadFileRepo, assemblyVersionRepo, esIndexRepo, config.Uploads.Dir, config.Blast.DBPath)
-	assemblyVersionUC := ucassemblyversion.New(versionRepo, assemblyVersionRepo, jobRepo, uploadFileRepo, esIndexRepo, appSettingsRepo, config.Uploads.Dir, config.Blast.DBPath)
+	versionUC := ucversion.New(versionRepo, appSettingsRepo, jobRepo, uploadFileRepo, assemblyVersionRepo, esIndexRepo, config.Uploads.Dir, config.Blast.DBPath, blastClient)
+	assemblyVersionUC := ucassemblyversion.New(versionRepo, assemblyVersionRepo, jobRepo, uploadFileRepo, esIndexRepo, appSettingsRepo, config.Uploads.Dir, config.Blast.DBPath, blastClient)
 
 	jobUC := ucjob.New(jobRepo, versionRepo)
 

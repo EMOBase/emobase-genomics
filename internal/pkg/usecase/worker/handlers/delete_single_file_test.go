@@ -196,11 +196,24 @@ func TestDeleteSteps_TargetWhatTheUploadsBuilt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := DeleteBlastDatabase(nil, db, "rna", "")(ctx, d); err != nil {
+	blast := &recordingBlastClient{}
+	if err := DeleteBlastDatabase(blast, db, "rna")(ctx, d); err != nil {
 		t.Fatal(err)
 	}
 	if left, _ := filepath.Glob(db + "/*"); len(left) != 1 || filepath.Base(left[0]) != "v1a3-genome.nsq" {
 		t.Errorf("databases left %v, want only v1a3-genome.nsq", left)
+	}
+	if len(blast.unpublished) != 1 || !slices.Equal(blast.unpublished[0], []string{"v1a3-rna"}) {
+		t.Errorf("unpublished %v, want [[v1a3-rna]]", blast.unpublished)
+	}
+	// A retried delete may find the files already gone but must still drop any
+	// stale in-memory entry.
+	again := &recordingBlastClient{}
+	if err := DeleteBlastDatabase(again, db, "rna")(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if len(again.unpublished) != 1 || !slices.Equal(again.unpublished[0], []string{"v1a3-rna"}) {
+		t.Errorf("retried delete unpublished %v, want [[v1a3-rna]]", again.unpublished)
 	}
 }
 

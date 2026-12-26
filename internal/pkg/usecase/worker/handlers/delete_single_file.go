@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"time"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/blastdb"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
@@ -82,29 +83,23 @@ func DeleteSynonyms(repo IDeleteSynonymsRepository, indexPrefix string) DeleteSt
 	}
 }
 
-// DeleteBlastDatabase removes the assembly's database of the given suffix. As
-// when an assembly is deleted, the BLAST server is restarted only if the
-// default version lost a database, and a failed restart is only logged:
-// SequenceServer already hides databases whose files are gone. RemoveBlastHandler
-// must not be used for this: it ends by making the version the default.
-func DeleteBlastDatabase(appSettingsRepo IAppSettingsRepository, blastDBPath, dbSuffix, containerName string) DeleteStep {
+// DeleteBlastDatabase removes the assembly's database of the given suffix and
+// asks the BLAST container to drop its in-memory entry through the registry.
+// The HTTP cleanup is best-effort: SequenceServer's present? check hides
+// databases whose files are gone, and a requeued job can unpublish again.
+func DeleteBlastDatabase(blastClient IBlastDatabaseClient, blastDBPath, dbSuffix string) DeleteStep {
 	return func(ctx context.Context, d DeletedFile) error {
-		removed, err := blastdb.RemoveDatabase(blastDBPath, d.AssemblyKey, dbSuffix)
-		if err != nil {
+		if _, err := blastdb.RemoveDatabase(blastDBPath, d.AssemblyKey, dbSuffix); err != nil {
 			return fmt.Errorf("failed to remove BLAST database: %w", err)
 		}
-		if removed == 0 || containerName == "" {
+		if blastClient == nil {
 			return nil
 		}
-		defaultID, err := appSettingsRepo.GetDefaultVersionID(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to read default version: %w", err)
-		}
-		if defaultID == nil || *defaultID != d.Version.ID {
-			return nil
-		}
-		if err := restartDockerContainer(ctx, containerName); err != nil {
-			log.Ctx(ctx).Warn().Err(err).Str("container", containerName).Msg("failed to restart blast container after deleting a database")
+		name := fmt.Sprintf("%s-%s", d.AssemblyKey, dbSuffix)
+		unpublishCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := blastClient.Unpublish(unpublishCtx, name); err != nil {
+			log.Ctx(ctx).Warn().Err(err).Str("database", name).Msg("failed to unpublish BLAST database after deleting a file")
 		}
 		return nil
 	}

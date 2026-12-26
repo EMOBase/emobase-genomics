@@ -19,7 +19,7 @@ bulk deletion, and the frontend.
 |---|---|---|
 | `genomic.fna` while the assembly has a `genomic.gff` or `jbrowse.track` file | Refused with 409: delete those first, or replace the `genomic.fna`. | They are drawn on its JBrowse2 assembly. Nothing would add them back after a re-upload. |
 | Files of the default or a released version | Allowed. | An assembly of the default version can already be deleted. |
-| BLAST | The database is removed at once. A re-uploaded file gets one at the next release. | A deleted file must not stay searchable. Databases are only built by a release. |
+| BLAST | The database is removed and unpublished from SequenceServer at once. A re-uploaded file is rebuilt and published immediately during upload processing. | A deleted file must not stay searchable. BLAST databases are now built and published at upload time. |
 | Archived version | Refused with 409, as for every other delete. | Existing rule. |
 
 ## What each delete job removes
@@ -51,7 +51,7 @@ once the new file's job succeeds, so after a failed replacement the old ones are
    start before the delete.
 4. **A deleted GFF never comes back.** When a `genomic.fna` job is done, it queues the JBrowse2 setup
    of the assembly's last GFF. That lookup must skip deleted files and a GFF being deleted.
-5. **`*:REMOVE_BLAST` jobs are not reused**: when done they make their version the default.
+5. **Delete jobs unpublish BLAST databases directly** through the registry (`DELETE /_emobase/databases`, best-effort); no container restart or release job is involved.
 
 ## Steps
 
@@ -63,7 +63,8 @@ once the new file's job succeeds, so after a failed replacement the old ones are
 5. `scripts/delete_jbrowse_gff.sh`: the annotation track and aggregate text index. The
    `genomic.fna` job uses the existing `delete_jbrowse_version.sh`.
 6. `handlers/delete_single_file.go`: one handler with a list of cleanup steps per type, registered
-   in `cmd/worker/worker.go`.
+   in `cmd/worker/worker.go`. `DeleteBlastDatabase` removes the database files and calls
+   `blastClient.Unpublish`.
 7. `usecase/upload`: `deletableFileTypes`, and rules 1 to 3. `api/handler`: the new errors as 409.
 8. Docs: `openapi.yaml`, `CLAUDE.md`, `docs/api-changes-multi-species.md`.
 

@@ -627,12 +627,16 @@ func parseManifest(data []byte, spec uploadspec.BundleSpec, entries map[string]b
 	return rows, nil
 }
 
-// checkManifestHeader requires exactly the template's columns, in any order,
-// and accepts the optional ones too.
+// checkManifestHeader requires every column of the template, in any order, and
+// accepts the optional ones too.
 func checkManifestHeader(header, columns, optional []string) error {
 	want := map[string]bool{}
-	for _, c := range append(slices.Clone(columns), optional...) {
+	for _, c := range columns {
 		want[c] = true
+	}
+	optionalSet := map[string]bool{}
+	for _, c := range optional {
+		optionalSet[c] = true
 	}
 	var errs []error
 	got := map[string]bool{}
@@ -646,7 +650,7 @@ func checkManifestHeader(header, columns, optional []string) error {
 		got[c] = true
 	}
 	for _, c := range columns {
-		if !got[c] {
+		if !got[c] && !optionalSet[c] {
 			errs = append(errs, fmt.Errorf("missing column %q", c))
 		}
 	}

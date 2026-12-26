@@ -39,9 +39,9 @@ type UploadsConfig struct {
 type BlastConfig struct {
 	// DBPath is the directory where makeblastdb writes its output databases.
 	DBPath string `mapstructure:"db_path"`
-	// ContainerName is the Docker container name of the blast service to restart
-	// after all blast databases are rebuilt.
-	ContainerName string `mapstructure:"container_name"`
+	// DatabasesURL is the internal endpoint of the BLAST container's database
+	// registry extension (PUT/DELETE one database entry without a restart).
+	DatabasesURL string `mapstructure:"databases_url"`
 }
 
 type ElasticsearchConfig struct {
