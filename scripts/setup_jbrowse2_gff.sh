@@ -38,7 +38,10 @@ jbrowse add-track "$TMPDIR/${ASSEMBLY_ID}.genomic.sorted.gff.gz" --name "${DISPL
 
 # Run text-index before the jq patches below: text-index rewrites config.json
 # and would overwrite anything we inject before it runs.
-jbrowse text-index --out /web/data
+# --force, since text-index skips an assembly that already has an index, and a
+# replaced GFF's genes would stay in it. Only this assembly's annotation track:
+# other tracks are indexed on their own, if asked (see add_jbrowse_track.sh).
+jbrowse text-index --assemblies "$ASSEMBLY_ID" --tracks "${ASSEMBLY_ID}.genomic.sorted.gff" --force --out /web/data
 
 echo "Selecting annotation track by default for assembly ${ASSEMBLY_ID}..."
 

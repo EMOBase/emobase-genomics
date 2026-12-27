@@ -1,8 +1,7 @@
 #!/bin/bash
 # Undoes setup_jbrowse2_gff.sh for one assembly: removes its annotation track
 # (config entry, default-session entry and data files) and its aggregate text
-# index. The index must go too: `jbrowse text-index` skips an assembly that has
-# one, so the next genomic.gff would keep the deleted file's index.
+# index, which would otherwise still find the deleted file's genes.
 #
 # Usage: delete_jbrowse_gff.sh <assembly_id>
 set -euo pipefail

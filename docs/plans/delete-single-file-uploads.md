@@ -62,6 +62,8 @@ once the new file's job succeeds, so after a failed replacement the old ones are
 4. `repository/job`: `FindDoneByAssemblyVersionAndTypes` skips deleted files (rule 4).
 5. `scripts/delete_jbrowse_gff.sh`: the annotation track and aggregate text index. The
    `genomic.fna` job uses the existing `delete_jbrowse_version.sh`.
+   `setup_jbrowse2_gff.sh` rebuilds that index from the new GFF every time: `text-index` skips an
+   assembly that has one, and another assembly's GFF used to index this one's other tracks.
 6. `handlers/delete_single_file.go`: one handler with a list of cleanup steps per type, registered
    in `cmd/worker/worker.go`. `DeleteBlastDatabase` removes the database files and calls
    `blastClient.Unpublish`.
