@@ -960,7 +960,7 @@ func (uc *UseCase) tryEnqueueGFFSetupJBrowse2(ctx context.Context, versionID uin
 var ErrUploadFileNotFound = errors.New("upload file not found")
 var ErrUploadFileNotDeletable = errors.New("this file type does not support deletion")
 var ErrUploadFileDeletePending = errors.New("a delete job for this file is already pending or running")
-var ErrUploadFileBusy = errors.New("a job is still pending or running on a file of this assembly")
+var ErrUploadFileBusy = errors.New("a job that uses this file or its data is still pending or running")
 var ErrUploadFileNotCurrent = errors.New("only the assembly's current file of this type can be deleted")
 var ErrGenomeHasTracks = errors.New("this assembly still has a genomic.gff or jbrowse.track file; delete those first, or upload a new genomic.fna to replace this one")
 var ErrVersionNotFound = errors.New("version not found")
@@ -1137,6 +1137,17 @@ func (uc *UseCase) DeleteFile(ctx context.Context, id string, deletedBy string) 
 	}
 	if hasActive {
 		return nil, ErrUploadFileDeletePending
+	}
+	// A job still loading the file could index its rows after the delete job is
+	// done, with no record left to delete them through.
+	fileJobs, err := uc.jobRepo.FindByFileIDs(ctx, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	for _, j := range fileJobs {
+		if j.Status == entity.JobStatusPending || j.Status == entity.JobStatusRunning {
+			return nil, ErrUploadFileBusy
+		}
 	}
 	if entity.IsSingleFileType(f.FileType) {
 		if err := uc.checkSingleFileDeletable(ctx, f); err != nil {

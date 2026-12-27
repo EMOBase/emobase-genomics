@@ -40,6 +40,8 @@ func (deleteJobs) HasActiveJobOfTypeForFile(context.Context, string, string) (bo
 	return false, nil
 }
 
+func (deleteJobs) FindByFileIDs(context.Context, []string) ([]entity.Job, error) { return nil, nil }
+
 // row adds a completed file of assembly asm, without storing anything.
 func (m *memUploads) row(id string, asm uint64, fileType string, created time.Time) {
 	m.rows[id] = &entity.UploadFile{ID: id, VersionID: 1, AssemblyVersionID: &asm, FileType: fileType,
