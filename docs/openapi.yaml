@@ -3291,7 +3291,7 @@ paths:
                     error: upload file not found
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
         '409':
-          description: A delete job for this file is already pending or running, or the file's version is archived.
+          description: A job of this file (loading or deleting it) is still pending or running, or the file's version is archived.
           content:
             application/json:
               schema:
@@ -3300,6 +3300,10 @@ paths:
                 deletePending:
                   value:
                     error: a delete job for this file is already pending or running
+                    requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
+                fileBusy:
+                  value:
+                    error: a job that uses this file or its data is still pending or running
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
                 versionArchived:
                   value:
