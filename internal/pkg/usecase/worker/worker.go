@@ -105,6 +105,9 @@ type OnFailureHook interface {
 
 func (w *Worker) processJob(ctx context.Context, job *entity.Job) {
 	logger := log.With().Uint64("jobID", job.ID).Str("jobType", job.Type).Logger()
+	// Handlers and use cases log through log.Ctx(ctx), which drops everything
+	// when the context carries no logger.
+	ctx = logger.WithContext(ctx)
 
 	handler, ok := w.handlers[job.Type]
 	if !ok {

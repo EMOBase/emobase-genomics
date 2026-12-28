@@ -38,7 +38,6 @@ func (h *PublishBlastHandler) Handle(ctx context.Context, job entity.Job) (json.
 
 	result, _ := json.Marshal(map[string]string{"database_name": payload.DatabaseName})
 	log.Ctx(ctx).Info().
-		Uint64("jobID", job.ID).
 		Str("database", payload.DatabaseName).
 		Msgf("%s completed successfully", entity.JobTypeBlastPublish)
 	return result, nil

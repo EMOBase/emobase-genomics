@@ -51,7 +51,6 @@ func (h *SetupFNAJBrowse2Handler) Handle(ctx context.Context, job entity.Job) (j
 	}
 
 	log.Ctx(ctx).Info().
-		Uint64("jobID", job.ID).
 		Str("assemblyID", assemblyID).
 		Str("scriptOutput", string(out)).
 		Msgf("%s completed successfully", entity.JobTypeGenomicFNASetupJBrowse2)
@@ -63,7 +62,7 @@ func (h *SetupFNAJBrowse2Handler) Handle(ctx context.Context, job entity.Job) (j
 // assembly and, if so, enqueues a GENOMIC.GFF:SETUP_JBROWSE2 job for that file.
 func (h *SetupFNAJBrowse2Handler) OnComplete(ctx context.Context, job entity.Job, _ json.RawMessage) error {
 	if job.AssemblyVersionID == nil {
-		log.Ctx(ctx).Warn().Uint64("jobID", job.ID).Msgf("%s job has no assembly_version_id; skipping GFF chain", entity.JobTypeGenomicFNASetupJBrowse2)
+		log.Ctx(ctx).Warn().Msgf("%s job has no assembly_version_id; skipping GFF chain", entity.JobTypeGenomicFNASetupJBrowse2)
 		return nil
 	}
 
@@ -125,7 +124,6 @@ func (h *SetupGFFJBrowse2Handler) Handle(ctx context.Context, job entity.Job) (j
 	}
 
 	log.Ctx(ctx).Info().
-		Uint64("jobID", job.ID).
 		Str("assemblyID", assemblyID).
 		Str("scriptOutput", string(out)).
 		Msgf("%s completed successfully", entity.JobTypeGenomicGFFSetupJBrowse2)
@@ -237,7 +235,7 @@ func tryEnqueueGFFSetupJBrowse2(ctx context.Context, jobRepo IJobRepository, ver
 	}
 
 	log.Ctx(ctx).Info().
-		Uint64("jobID", j.ID).
+		Uint64("enqueuedJobID", j.ID).
 		Str("gffFileID", *latest.FileID).
 		Msgf("%s job enqueued", entity.JobTypeGenomicGFFSetupJBrowse2)
 

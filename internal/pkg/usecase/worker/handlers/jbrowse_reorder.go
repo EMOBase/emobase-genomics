@@ -206,7 +206,6 @@ func reorderAssemblyTracksBestEffort(ctx context.Context, jobRepo IJobRepository
 	asm := entity.AssemblyVersion{ID: *job.AssemblyVersionID, VersionID: job.VersionID}
 	if err := reorderAssemblyVersionTracks(ctx, jobRepo, asm); err != nil {
 		log.Ctx(ctx).Warn().Err(err).
-			Uint64("jobID", job.ID).
 			Str("assemblyID", asm.AssemblyID()).
 			Msg("failed to reorder JBrowse2 tracks")
 	}

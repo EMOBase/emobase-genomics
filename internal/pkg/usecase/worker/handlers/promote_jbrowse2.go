@@ -17,7 +17,7 @@ func promoteAssemblyViewIfDefault(ctx context.Context, appSettingsRepo IAppSetti
 	}
 	defaultID, err := appSettingsRepo.GetDefaultVersionID(ctx)
 	if err != nil {
-		log.Ctx(ctx).Warn().Err(err).Uint64("jobID", job.ID).
+		log.Ctx(ctx).Warn().Err(err).
 			Msg("failed to read default version for JBrowse2 view promotion")
 		return
 	}
@@ -27,7 +27,6 @@ func promoteAssemblyViewIfDefault(ctx context.Context, appSettingsRepo IAppSetti
 	assemblyKey := entity.FormatAssemblyID(job.VersionID, *job.AssemblyVersionID)
 	if err := promoter.SetDefaultView(ctx, assemblyKey); err != nil {
 		log.Ctx(ctx).Warn().Err(err).
-			Uint64("jobID", job.ID).
 			Str("assemblyID", assemblyKey).
 			Msg("failed to promote JBrowse2 default view")
 	}

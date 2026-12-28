@@ -64,7 +64,6 @@ func (h *SetupBlastHandler) Handle(ctx context.Context, job entity.Job) (json.Ra
 	}
 
 	log.Ctx(ctx).Info().
-		Str("jobType", job.Type).
 		Str("out", out).
 		Msg("makeblastdb completed successfully")
 
@@ -106,7 +105,7 @@ func (h *SetupBlastHandler) OnComplete(ctx context.Context, job entity.Job, _ js
 		return fmt.Errorf("failed to create %s job for %s: %w", entity.JobTypeBlastPublish, dbName, err)
 	}
 	log.Ctx(ctx).Info().
-		Uint64("jobID", publishJob.ID).
+		Uint64("enqueuedJobID", publishJob.ID).
 		Str("database", dbName).
 		Msgf("%s job enqueued", entity.JobTypeBlastPublish)
 	return nil

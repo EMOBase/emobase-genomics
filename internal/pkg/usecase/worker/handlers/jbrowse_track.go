@@ -59,7 +59,6 @@ func (h *JBrowseTrackHandler) Handle(ctx context.Context, job entity.Job) (json.
 	}
 
 	log.Ctx(ctx).Info().
-		Uint64("jobID", job.ID).
 		Str("trackId", trackID).
 		Str("assemblyID", assemblyID).
 		Bool("selectInDefaultSession", payload.SelectInDefaultSession).
@@ -120,7 +119,6 @@ func (h *DeleteJBrowseTrackHandler) Handle(ctx context.Context, job entity.Job) 
 	}
 
 	log.Ctx(ctx).Info().
-		Uint64("jobID", job.ID).
 		Str("trackId", trackID).
 		Msgf("%s completed successfully", entity.JobTypeJBrowseTrackDelete)
 
