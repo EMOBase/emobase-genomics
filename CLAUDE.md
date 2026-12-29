@@ -344,6 +344,7 @@ rebuilt once the assembly's annotation/track upload jobs finish, not at release.
   never deleted. The sequence template maps `file_id` as `keyword`; re-run `es:migrate`
   after changing a template (existing indices keep their mapping).
 - User-defined synonyms (a `species.synonym` `*.csv.gz` with the columns `gene_id,type,synonym`,
+  template at the same endpoint as the bundle manifests,
   parsed by `CustomCSVParser` when no known file name matches in `parserForFile`) are stored with the
   type `CUSTOM:` + the user's own (`entity.SYNONYM_TYPE_CUSTOM_PREFIX`), so a user's `SYMBOL` never
   passes for the internal type; never start an internal type with it. `/genes` returns them,

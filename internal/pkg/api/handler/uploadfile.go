@@ -19,7 +19,7 @@ import (
 type uploadFileUseCase interface {
 	DeleteFile(ctx context.Context, id string, deletedBy string) (*entity.Job, error)
 	ListByVersion(ctx context.Context, versionName string) ([]upload.UploadFileSummary, error)
-	ManifestColumns(fileType string) ([]string, error)
+	TemplateColumns(fileType string) ([]string, error)
 }
 
 type UploadFileHandler struct {
@@ -49,13 +49,14 @@ func (h *UploadFileHandler) List(c *gin.Context) {
 	apires.OK(c, files)
 }
 
-// ManifestTemplate returns a header-only manifest.csv for a bundle file type.
-func (h *UploadFileHandler) ManifestTemplate(c *gin.Context) {
+// Template returns a header-only CSV: the manifest.csv of a bundle file type, or
+// a species.synonym file to fill in with user-defined synonyms.
+func (h *UploadFileHandler) Template(c *gin.Context) {
 	fileType := c.Param("fileType")
-	columns, err := h.uc.ManifestColumns(fileType)
+	columns, err := h.uc.TemplateColumns(fileType)
 	if err != nil {
-		if errors.Is(err, upload.ErrUnknownBundleType) {
-			apires.Fail(c, http.StatusBadRequest, fmt.Sprintf("unknown bundle fileType %q", fileType))
+		if errors.Is(err, upload.ErrNoTemplate) {
+			apires.Fail(c, http.StatusBadRequest, fmt.Sprintf("no template for fileType %q", fileType))
 			return
 		}
 		panic(err)
@@ -68,7 +69,11 @@ func (h *UploadFileHandler) ManifestTemplate(c *gin.Context) {
 	}
 	w.Flush()
 
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.manifest.csv"`, fileType))
+	name := fileType + ".manifest.csv"
+	if fileType == entity.FileTypeSpeciesSynonym {
+		name = fileType + ".csv" // the data file itself, not a manifest
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, name))
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", buf.Bytes())
 }
 

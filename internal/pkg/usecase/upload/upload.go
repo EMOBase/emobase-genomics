@@ -20,6 +20,7 @@ import (
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/jobpayload"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/uploadspec"
+	synonymparser "github.com/EMOBase/emobase-genomics/internal/pkg/usecase/synonym/parser"
 	"github.com/rs/zerolog/log"
 	"github.com/tus/tusd/v2/pkg/filelocker"
 	"github.com/tus/tusd/v2/pkg/filestore"
@@ -944,14 +945,17 @@ var ErrUploadFileBusy = errors.New("a job that uses this file or its data is sti
 var ErrVersionNotFound = errors.New("version not found")
 var ErrVersionArchived = errors.New("version is archived; unarchive it first")
 
-var ErrUnknownBundleType = errors.New("unknown bundle file type")
+var ErrNoTemplate = errors.New("this file type has no template")
 
-// ManifestColumns returns the manifest.csv header for a bundle file type, in
-// template order.
-func (uc *UseCase) ManifestColumns(fileType string) ([]string, error) {
+// TemplateColumns returns the header of a file type's CSV template: the
+// manifest.csv of a bundle, or a species.synonym file of user-defined synonyms.
+func (uc *UseCase) TemplateColumns(fileType string) ([]string, error) {
+	if fileType == entity.FileTypeSpeciesSynonym {
+		return slices.Clone(synonymparser.CustomCSVColumns), nil
+	}
 	spec, ok := uploadspec.Bundles[fileType]
 	if _, accepted := allowedFileTypes[fileType]; !ok || !accepted {
-		return nil, ErrUnknownBundleType
+		return nil, ErrNoTemplate
 	}
 	return slices.Clone(spec.Columns), nil
 }
