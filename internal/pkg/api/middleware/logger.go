@@ -13,6 +13,15 @@ import (
 
 func NewRequestResponseLogger(skipLogPaths map[string]struct{}) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		logger := log.With().Str("req.id", requestid.Get(c)).Logger()
+
+		// Attach the logger to the request context.
+		// So as long as the request's context is add to the log calls,
+		// the request ID will be included in the logs.
+		// The skipped paths need it too: only their request line is skipped.
+		ctx := logger.WithContext(c.Request.Context())
+		c.Request = c.Request.WithContext(ctx)
+
 		for skipPath := range skipLogPaths {
 			if strings.HasPrefix(c.Request.URL.Path, skipPath) {
 				c.Next()
@@ -21,13 +30,6 @@ func NewRequestResponseLogger(skipLogPaths map[string]struct{}) gin.HandlerFunc 
 		}
 
 		startTime := time.Now()
-		logger := log.With().Str("req.id", requestid.Get(c)).Logger()
-
-		// Attach the logger to the request context.
-		// So as long as the request's context is add to the log calls,
-		// the request ID will be included in the logs.
-		ctx := logger.WithContext(c.Request.Context())
-		c.Request = c.Request.WithContext(ctx)
 
 		var buf bytes.Buffer
 		tee := io.TeeReader(c.Request.Body, &buf)
