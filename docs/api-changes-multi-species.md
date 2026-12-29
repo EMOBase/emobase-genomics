@@ -83,6 +83,7 @@ both `null` when unset.
 | `GET /orthology/{species}` | No request/response change; reads now span every species' index in the Version. |
 | `GET /search/_suggest` | New optional `species` param: suggests only that species' synonyms, ranked the same way. Without it, unchanged (every species). Needs `es:migrate` on deploy, which adds the field it reads to existing synonym indexes. |
 | `POST /uploads` (tus) | `species.synonym` also accepts user-defined synonyms: a `*.csv.gz` with the columns `gene_id`, `type` (free text) and `synonym`, whose name does not start with `fb_synonym_`, `fbgn_fbtr_fbpp_`, `ib_tc` or `dsrna_gene`. Before, the job of such a file failed with `unrecognised synonym file`. |
+| `GET /upload-files/templates/{fileType}` | Also serves `species.synonym`: a header-only `species.synonym.csv` for user-defined synonyms. The `400` for a type without a template now reads `no template for fileType "…"`. |
 | `GET /genes/{species}` | New `synonyms: [{ type, synonym }]`: the gene's user-defined synonyms in that assembly, omitted when it has none. |
 | `GET /search`, `GET /search/_suggest` | Also match user-defined synonyms; suggestions rank them last. No shape change. A species search that matches one returns that species' `genes` instead of falling back to other species. |
 | `GET /jobs` | New optional `type` filter: one job type, exact match (e.g. `?version=v1&type=GENOMIC.FNA:SETUP_BLAST`). An unknown type is `400 invalid type filter`. Without `type`, every job is listed as before. |

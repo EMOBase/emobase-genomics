@@ -2790,6 +2790,7 @@ paths:
         `fb_synonym_`, `fbgn_fbtr_fbpp_`, `ib_tc` or `dsrna_gene`):
 
         - A UTF-8, comma-separated CSV whose first line is exactly the columns `gene_id`, `type` and `synonym`, in any order. All three values are required on every row; empty rows are skipped.
+        - `GET /upload-files/templates/species.synonym` returns an empty file with that header.
         - `gene_id` has no species prefix. It is not checked against the assembly's genes: a synonym of an unknown gene is found by `GET /search` but has no `GET /genes/{species}` entry.
         - `type` is free text of at most 64 characters, without `:`. It never counts as one of the internal types, even when named like one (e.g. `SYMBOL`).
         - `gene_id`, `type` and `synonym` together are limited to about 490 bytes.
@@ -3196,9 +3197,11 @@ paths:
 
   /upload-files/templates/{fileType}:
     get:
-      summary: Download a bundle manifest template
+      summary: Download a CSV template
       description: |
-        Returns a header-only `manifest.csv` for a bundle upload. Fill in one row per data file in the archive.
+        Returns a header-only CSV to fill in: the `manifest.csv` of a bundle upload, or a `species.synonym` file of user-defined synonyms.
+
+        For a bundle, fill in one row per data file in the archive.
 
         | Bundle `fileType` | Columns |
         |---|---|
@@ -3206,6 +3209,8 @@ paths:
         | `jbrowse.track.bundle` | `fileName`, `trackName`, `category` (optional), `description` (optional; the column itself may be omitted), `selectInDefaultSession` (optional, `true`/`false`), `textIndex` (optional, `true`/`false`; the column itself may be omitted) |
 
         `fileName` is the data file's name inside the archive. The other columns have the same meaning as the matching upload metadata fields (see `POST /uploads`).
+
+        For `species.synonym`, the columns are `gene_id`, `type` and `synonym`. Fill in one row per synonym, then gzip the file and upload it (see `POST /uploads` for the rules). It is the template for user-defined synonyms only, not for the other files that type accepts.
       operationId: getManifestTemplate
       tags: [Uploads]
       parameters:
@@ -3214,18 +3219,23 @@ paths:
           required: true
           schema:
             type: string
-            enum: [orthology.bundle, jbrowse.track.bundle]
+            enum: [orthology.bundle, jbrowse.track.bundle, species.synonym]
       responses:
         '200':
-          description: Header-only CSV, sent as an attachment named `{fileType}.manifest.csv`.
+          description: Header-only CSV, sent as an attachment named `{fileType}.manifest.csv` for a bundle and `species.synonym.csv` for synonyms.
           content:
             text/csv:
               schema:
                 type: string
-              example: |
-                fileName,order,algorithm
+              examples:
+                bundle:
+                  value: |
+                    fileName,order,algorithm
+                synonyms:
+                  value: |
+                    gene_id,type,synonym
         '400':
-          description: Unknown bundle file type.
+          description: The file type has no template.
           content:
             application/json:
               schema:
@@ -3233,7 +3243,7 @@ paths:
               examples:
                 unknownType:
                   value:
-                    error: unknown bundle fileType "genomic.gff"
+                    error: no template for fileType "genomic.gff"
                     requestId: 7f3e2a1b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
         '403':
           description: Missing or invalid token.

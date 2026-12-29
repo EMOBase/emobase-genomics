@@ -25,8 +25,9 @@ const (
 	maxDocumentIDBytes = 512
 )
 
-// customCSVColumns are the header of a user-defined synonym file.
-var customCSVColumns = []string{"gene_id", "type", "synonym"}
+// CustomCSVColumns are the header of a user-defined synonym file, in template
+// order.
+var CustomCSVColumns = []string{"gene_id", "type", "synonym"}
 
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
@@ -76,9 +77,9 @@ func (p *CustomCSVParser) parse(ctx context.Context, r io.Reader, synonymCh chan
 		header[i] = strings.TrimSpace(header[i])
 	}
 	geneCol, typeCol, synonymCol := slices.Index(header, "gene_id"), slices.Index(header, "type"), slices.Index(header, "synonym")
-	if len(header) != len(customCSVColumns) || geneCol < 0 || typeCol < 0 || synonymCol < 0 {
+	if len(header) != len(CustomCSVColumns) || geneCol < 0 || typeCol < 0 || synonymCol < 0 {
 		return fmt.Errorf("the first line must be the comma-separated columns %q, got %q",
-			strings.Join(customCSVColumns, ","), strings.Join(header, ","))
+			strings.Join(CustomCSVColumns, ","), strings.Join(header, ","))
 	}
 
 	empty := true
@@ -120,11 +121,11 @@ func (p *CustomCSVParser) synonym(geneID, userType, value string) (entity.Synony
 	for i, v := range []string{geneID, userType, value} {
 		switch {
 		case v == "":
-			return entity.Synonym{}, fmt.Errorf("%s is required", customCSVColumns[i])
+			return entity.Synonym{}, fmt.Errorf("%s is required", CustomCSVColumns[i])
 		case !utf8.ValidString(v):
-			return entity.Synonym{}, fmt.Errorf("%s is not valid UTF-8, save the file as UTF-8", customCSVColumns[i])
+			return entity.Synonym{}, fmt.Errorf("%s is not valid UTF-8, save the file as UTF-8", CustomCSVColumns[i])
 		case strings.ContainsFunc(v, unicode.IsControl):
-			return entity.Synonym{}, fmt.Errorf("%s contains a line break or another control character", customCSVColumns[i])
+			return entity.Synonym{}, fmt.Errorf("%s contains a line break or another control character", CustomCSVColumns[i])
 		}
 	}
 	// ":" separates the parts of a document ID (see entity.Synonym.GetID).

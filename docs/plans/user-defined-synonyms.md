@@ -47,6 +47,9 @@ TC000291,Lab name,wg-like
   `species` and `assembly` metadata that `species.synonym` already requires.
 - **File name:** any `*.csv.gz` or `*.csv.gzip` that does not start with a prefix already in use
   (`fb_synonym_`, `fbgn_fbtr_fbpp_`, `ib_tc`, `dsrna_gene`). Those keep their current parsers.
+- **Template:** `GET /upload-files/templates/species.synonym` returns a file with only the header,
+  from the same endpoint as the bundle manifests. It has no example rows, which could be uploaded
+  by mistake.
 - **`gene_id`:** without the species prefix, as in the dsRNA mapping files. The stored gene is
   `{species}:{gene_id}`.
 
