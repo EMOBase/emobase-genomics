@@ -69,6 +69,7 @@ both `null` when unset.
 | Every `status` (version, assembly) | Counts only the jobs that still describe the version, so a failure can be cleared: the latest attempt per file and job type, any file-less job only if latest of its type, no jobs of deleted files, and only the latest `orthology.bundle`. Before, any failed job ever (of a deleted `orthology.tsv`, a failed bundle, an old file-less job) kept `ERROR` for good. |
 | `DELETE /versions/{name}/assemblies/{id}` | Also removes the assembly's BLAST databases and unpublishes their entries from the BLAST container's in-memory list (best-effort); no BLAST job is enqueued. |
 | `DELETE /versions/{name}` | Also removes its assemblies' BLAST databases. |
+| `DELETE /upload-files/{id}` | `409` while a job of the file is still pending or running (was: only while another delete job was). A file deleted while it was being loaded could leave its data searchable for good. |
 | `DELETE /upload-files/{id}` (`jbrowse.track`) | Also removes the track's copied data files from JBrowse2 (before: they stayed publicly served under `/jbrowse2/`) and its default-session entry. |
 | `GET /versions`, `GET /versions/{name}/detail` | No longer need a token (were admin-only). Responses are unchanged, so they include `createdBy`/`updatedBy`, file paths and job errors. |
 | `GET /search` | New optional `species` param: that species' matches come back as `genes`. Without it the search covers every species and prefers none, so `genes` is never returned (was: matches of the configured `main_species` always came back as `genes`); send `species=Tcas` for the old behaviour. Every other match comes back as `orthologies` when it is in an orthology file, else as `otherGenes` with its `species` (e.g. `{ "species": "Lyst", "gene": "GSLYS_00000001001" }`). `orthologs` groups are sorted alphabetically by species (was: main species first). |
@@ -80,6 +81,10 @@ both `null` when unset.
 | `GET /genes/{species}` | Each entry gains `assemblyVersionId` and `assemblyKey` (e.g. `6`, `"v4a6"`), the assembly its data comes from. A gene that several assemblies of the species have comes back once per assembly, each with that assembly's data only (was: one merged entry). |
 | `GET /orthology/{species}` | No request/response change; reads now span every species' index in the Version. |
 | `GET /search/_suggest` | New optional `species` param: suggests only that species' synonyms, ranked the same way. Without it, unchanged (every species). Needs `es:migrate` on deploy, which adds the field it reads to existing synonym indexes. |
+| `POST /uploads` (tus) | `species.synonym` also accepts user-defined synonyms: a `*.csv.gz` with the columns `gene_id`, `type` (free text) and `synonym`, whose name does not start with `fb_synonym_`, `fbgn_fbtr_fbpp_`, `ib_tc` or `dsrna_gene`. Before, the job of such a file failed with `unrecognised synonym file`. |
+| `GET /upload-files/templates/{fileType}` | Also serves `species.synonym`: a header-only `species.synonym.csv` for user-defined synonyms. The `400` for a type without a template now reads `no template for fileType "…"`. |
+| `GET /genes/{species}` | New `synonyms: [{ type, synonym }]`: the gene's user-defined synonyms in that assembly, omitted when it has none. |
+| `GET /search`, `GET /search/_suggest` | Also match user-defined synonyms; suggestions rank them last. No shape change. A species search that matches one returns that species' `genes` instead of falling back to other species. |
 | `GET /jobs` | New optional `type` filter: one job type, exact match (e.g. `?version=v1&type=GENOMIC.FNA:SETUP_BLAST`). An unknown type is `400 invalid type filter`. Without `type`, every job is listed as before. |
 
 ## Deprecated

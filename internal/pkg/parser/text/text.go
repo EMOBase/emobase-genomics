@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"io"
+
+	"github.com/EMOBase/emobase-genomics/internal/pkg/panics"
 )
 
 // ReadLines streams each line of f on the returned channel, stripping line endings.
@@ -14,6 +16,7 @@ func ReadLines(ctx context.Context, f io.Reader) (<-chan string, <-chan error) {
 	go func() {
 		defer close(lineCh)
 		defer close(errCh)
+		defer panics.Catch(func(err error) { errCh <- err })
 
 		scanner := bufio.NewScanner(f)
 		for scanner.Scan() {

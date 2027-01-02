@@ -112,6 +112,24 @@ func TestSynonymOnComplete_RemovesOnlyReplacedGFFSynonyms(t *testing.T) {
 	}
 }
 
+// A synonym file that fails at a bad row has just indexed the rows before it.
+// They must go, and only through the delete that refreshes the index first: a
+// plain delete by file ID can't see them yet, and leaves them searchable.
+func TestSynonymOnFailure_RemovesTheRowsJustIndexed(t *testing.T) {
+	repo := &recordingSynonymRepo{}
+	h := NewSynonymHandler(fakeBundleVersions{}, nil, repo, fakeReplacedFiles{}, "p")
+	job := jobWith(t, jobpayload.SpeciesSynonymPayload{UploadFileID: "syn-bad", VersionID: 1, AssemblyVersionID: 7})
+	if err := h.OnFailure(context.Background(), job, nil); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("p-synonym-v1-v1a7-%d", zeroCreated); repo.index != want {
+		t.Errorf("deleted from %q, want the assembly's own index %q", repo.index, want)
+	}
+	if len(repo.deletes) != 1 || !slices.Equal(repo.deletes[0], []string{"syn-bad"}) {
+		t.Errorf("deleted the synonyms of %v, want [[syn-bad]]", repo.deletes)
+	}
+}
+
 // Once a new RNA file is indexed, the sequences of the files it replaced must
 // go, from that assembly's own index and only of its own type: the assembly's
 // CDS and protein sequences share the index and stay.

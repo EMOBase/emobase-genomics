@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/panics"
 )
 
 // FlyBaseGeneRNAProteinMapParser parses FlyBase fbgn_fbtr_fbpp_*.tsv files.
@@ -28,6 +29,7 @@ func (p *FlyBaseGeneRNAProteinMapParser) Parse(ctx context.Context, r io.Reader)
 	go func() {
 		defer close(synonymCh)
 		defer close(errCh)
+		defer panics.Catch(func(err error) { errCh <- err })
 
 		scanner := bufio.NewScanner(r)
 		lineNum := 0

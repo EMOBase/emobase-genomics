@@ -58,6 +58,9 @@ func (uc *OrthologyUseCase) Load(ctx context.Context, f io.Reader, indexName, fi
 
 		if isFirstLine {
 			species = strings.Split(line, delimiter)[1:]
+			if len(species) < 2 { // each row has two species' genes
+				return fmt.Errorf("line %d (header): %w", lineNum, ErrInvalidOrthologyFormat)
+			}
 			isFirstLine = false
 			continue
 		}

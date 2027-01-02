@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/EMOBase/emobase-genomics/internal/pkg/entity"
+	"github.com/EMOBase/emobase-genomics/internal/pkg/panics"
 	"github.com/EMOBase/emobase-genomics/internal/pkg/parser/gff3"
 )
 
@@ -71,6 +72,7 @@ func parseSynonyms(ctx context.Context, f io.Reader, mainSpecies, geneIDKey stri
 	go func() {
 		defer close(synonymCh)
 		defer close(errCh)
+		defer panics.Catch(func(err error) { errCh <- err })
 
 		genes, err := collectGenes(ctx, f)
 		if err != nil {
