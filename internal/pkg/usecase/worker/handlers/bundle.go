@@ -107,11 +107,11 @@ func (h *BundleHandler) Handle(ctx context.Context, job entity.Job) (json.RawMes
 		payloadFields["progress"] = p
 		raw, err := json.Marshal(payloadFields)
 		if err != nil {
-			log.Ctx(ctx).Warn().Err(err).Uint64("jobID", job.ID).Msg("failed to encode bundle progress")
+			log.Ctx(ctx).Warn().Err(err).Msg("failed to encode bundle progress")
 			return
 		}
 		if err := h.jobRepo.UpdatePayload(ctx, job.ID, raw); err != nil {
-			log.Ctx(ctx).Warn().Err(err).Uint64("jobID", job.ID).Msg("failed to record bundle progress")
+			log.Ctx(ctx).Warn().Err(err).Msg("failed to record bundle progress")
 		}
 	}
 	reportProgress(bundleProgress{Phase: "validating", Message: "Reading archive…"})
@@ -206,7 +206,6 @@ func (h *BundleHandler) Handle(ctx context.Context, job entity.Job) (json.RawMes
 	}
 
 	log.Ctx(ctx).Info().
-		Uint64("jobID", job.ID).
 		Str("bundleID", payload.UploadFileID).
 		Int("files", len(rows)).
 		Msgf("%s bundle extracted", h.spec.ChildFileType)
