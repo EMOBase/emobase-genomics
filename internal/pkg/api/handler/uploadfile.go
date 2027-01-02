@@ -89,7 +89,8 @@ func (h *UploadFileHandler) Delete(c *gin.Context) {
 		case errors.Is(err, upload.ErrUploadFileNotDeletable):
 			apires.Fail(c, http.StatusUnprocessableEntity, err.Error())
 		case errors.Is(err, upload.ErrUploadFileDeletePending), errors.Is(err, upload.ErrVersionArchived),
-			errors.Is(err, upload.ErrUploadFileBusy):
+			errors.Is(err, upload.ErrUploadFileBusy), errors.Is(err, upload.ErrUploadFileNotCurrent),
+			errors.Is(err, upload.ErrGenomeHasTracks):
 			apires.Fail(c, http.StatusConflict, err.Error())
 		default:
 			panic(err)

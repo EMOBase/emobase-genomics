@@ -218,6 +218,17 @@ Uploads use `tus` (resumable uploads) via `usecase/upload`, mounted at `/uploads
    human-readable entry in `JobDescriptions`. `:DELETE` and `:SETUP_BLAST` /
    `:SETUP_JBROWSE2` suffixes denote job variants derived from a base file type, not
    separate upload types. `BLAST:PUBLISH` belongs to no file type.
+6. `DeleteFile` (`DELETE /upload-files/:id`) enqueues the type's `:DELETE` job. For the
+   single-file types that is `DeleteSingleFileHandler`, given one `DeleteStep` per thing the type
+   builds (registered in `cmd/worker/worker.go`); it removes the file and then its record last, so
+   a requeued job can run again. If you make such a type build something new, add its step.
+   `DeleteBlastDatabase` removes the database files and best-effort unpublishes the entry from
+   SequenceServer's registry (`DELETE /_emobase/databases`); no release/restart job is involved.
+   No file can be deleted while one of its own jobs is pending or running: a load would go on
+   indexing after the delete. Of these types, only the current file, and not while a job works on
+   its type (`checkSingleFileDeletable`); a `genomic.fna` not while the assembly has a GFF or tracks, since
+   nothing adds them back to a new JBrowse2 assembly. `racingDeleteConflict` refuses uploads that
+   a pending delete would undo, at creation and again at finish.
 
 Uploads own all BLAST side effects. `BLAST:PUBLISH` calls the BLAST container's internal
 database registry (`PUT /_emobase/databases/:name`) so SequenceServer loads or replaces
@@ -280,9 +291,10 @@ the track's copied data files in the public web root and its id in the default s
 `delete_jbrowse_track.sh` removes both (files only if no other track uses them). A track uploaded
 with `textIndex` gets its own text index (`text-index --perTrack`: `trix/{trackId}.*`, named in
 the track's `textSearching`), never the assembly's aggregate one, which holds the annotation
-track and which `text-index` skips once built (or, with `--force`, rebuilds from the listed tracks
-only); both delete scripts remove those files. Only GFF3/VCF tracks are indexed: on any other
-adapter type the script ignores `textIndex` (`text-index` would exit 1 on it, failing a track that is
+track only: `setup_jbrowse2_gff.sh` rebuilds it for its own assembly on every GFF, with `--force`,
+since `text-index` skips an assembly that has one, and with `--tracks`, since it would otherwise
+index every GFF3/VCF track; both delete scripts remove those files. Only GFF3/VCF tracks are
+indexed: on any other adapter type the script ignores `textIndex` (`text-index` would exit 1 on it, failing a track that is
 already added), so uploads accept the flag on any track.
 
 JBrowse2 assembly/track creation (`*_SETUP_JBROWSE2` jobs) happens at **upload**

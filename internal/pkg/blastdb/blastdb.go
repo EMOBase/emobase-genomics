@@ -27,6 +27,12 @@ func RemoveAssembly(dbPath, assemblyID string) (int, error) {
 	return remove(filepath.Join(dbPath, assemblyID+"-*"))
 }
 
+// RemoveDatabase removes the files of one of an assembly's databases (suffix
+// "genome", "protein" or "rna") and returns how many it removed.
+func RemoveDatabase(dbPath, assemblyID, suffix string) (int, error) {
+	return remove(filepath.Join(dbPath, assemblyID+"-"+suffix+".*"))
+}
+
 // RemoveVersion removes every BLAST database file of a Version's assemblies
 // and returns how many it removed. The "a" after the version ID keeps "v1"
 // from matching "v12".
